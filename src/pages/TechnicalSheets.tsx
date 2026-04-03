@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Save, AlertCircle, CheckCircle2, FileText, Loader2, Image as ImageIcon, X, Edit2, Trash2, Building, Upload, FileDown } from 'lucide-react';
+import { Save, AlertCircle, CheckCircle2, FileText, Loader2, Image as ImageIcon, X, Edit2, Trash2, Building, Upload, FileDown, FileArchive, Link as LinkIcon, ExternalLink } from 'lucide-react';
 import { collection, addDoc, onSnapshot, query, orderBy, doc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 
@@ -9,7 +9,8 @@ interface TechnicalSheet {
   product: string;
   supplier: string;
   fileData: string | null;
-  fileType: 'image' | 'pdf' | null;
+  fileType: 'image' | 'pdf' | 'zip' | null;
+  externalLink?: string; // NOVO CAMPO PARA LINKS DO GOOGLE DRIVE
 }
 
 export default function TechnicalSheets() {
@@ -22,7 +23,8 @@ export default function TechnicalSheets() {
   const [product, setProduct] = useState('');
   const [supplier, setSupplier] = useState('');
   const [fileData, setFileData] = useState<string | null>(null);
-  const [fileType, setFileType] = useState<'image' | 'pdf' | null>(null);
+  const [fileType, setFileType] = useState<'image' | 'pdf' | 'zip' | null>(null);
+  const [externalLink, setExternalLink] = useState(''); // ESTADO DO LINK
   
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -50,8 +52,8 @@ export default function TechnicalSheets() {
 
     // Se for PDF
     if (file.type === 'application/pdf') {
-      if (file.size > 800 * 1024) { // Limite de 800KB para PDF
-        setError('Este PDF é muito grande para a base de dados (máx. 800KB). Por favor, tire uma fotografia à ficha com o telemóvel.');
+      if (file.size > 800 * 1024) { 
+        setError('Este PDF tem mais de 800KB. Por favor, coloque-o no Google Drive e use a caixa de "Link da Nuvem" abaixo.');
         return;
       }
       const reader = new FileReader();
@@ -61,6 +63,19 @@ export default function TechnicalSheets() {
         setFileType('pdf');
       };
     } 
+    // Se for ZIP
+    else if (file.type === 'application/zip' || file.type === 'application/x-zip-compressed' || file.name.endsWith('.zip')) {
+      if (file.size > 800 * 1024) { 
+        setError('Este ficheiro ZIP tem mais de 800KB. Por favor, coloque-o no Google Drive e use a caixa de "Link da Nuvem" abaixo.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.readAsDataURL(file);
+      reader.onload = (event) => {
+        setFileData(event.target?.result as string);
+        setFileType('zip');
+      };
+    }
     // Se for Imagem
     else if (file.type.startsWith('image/')) {
       const reader = new FileReader();
@@ -70,7 +85,7 @@ export default function TechnicalSheets() {
         img.src = event.target?.result as string;
         img.onload = () => {
           const canvas = document.createElement('canvas');
-          const MAX_WIDTH = 1000; // Comprime a imagem
+          const MAX_WIDTH = 1000; 
           const scaleSize = MAX_WIDTH / img.width;
           canvas.width = MAX_WIDTH;
           canvas.height = img.height * scaleSize;
@@ -82,7 +97,7 @@ export default function TechnicalSheets() {
         };
       };
     } else {
-      setError('Formato não suportado. Use apenas PDF ou Imagens (JPG/PNG).');
+      setError('Formato não suportado. Use apenas PDF, ZIP ou Imagens (JPG/PNG).');
     }
   };
 
@@ -93,6 +108,7 @@ export default function TechnicalSheets() {
     setSupplier('');
     setFileData(null);
     setFileType(null);
+    setExternalLink('');
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -101,7 +117,7 @@ export default function TechnicalSheets() {
     setError(''); setSuccess('');
     
     if (!product || !supplier) {
-      setError('O Produto e o Fornecedor são obrigatórios.');
+      setError('O Produto/Lote e o Fornecedor são obrigatórios.');
       return;
     }
 
@@ -113,7 +129,8 @@ export default function TechnicalSheets() {
         product,
         supplier,
         fileData,
-        fileType
+        fileType,
+        externalLink: externalLink.trim()
       };
 
       if (editingId) {
@@ -140,27 +157,29 @@ export default function TechnicalSheets() {
     setSupplier(rec.supplier);
     setFileData(rec.fileData);
     setFileType(rec.fileType);
+    setExternalLink(rec.externalLink || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleDelete = async (id: string) => {
-    if (window.confirm('Tem a certeza que quer apagar permanentemente esta Ficha Técnica?')) {
+    if (window.confirm('Tem a certeza que quer apagar permanentemente este documento?')) {
       try { await deleteDoc(doc(db, 'technical_sheets', id)); } catch (err) {}
     }
   };
 
-  const downloadPDF = (base64Data: string, productName: string) => {
+  const downloadFile = (base64Data: string, productName: string, type: 'pdf' | 'zip') => {
     const link = document.createElement("a");
     link.href = base64Data;
-    link.download = `Ficha_Tecnica_${productName.replace(/\s+/g, '_')}.pdf`;
+    const extension = type === 'pdf' ? 'pdf' : 'zip';
+    link.download = `Documento_${productName.replace(/\s+/g, '_')}.${extension}`;
     link.click();
   };
 
   return (
     <div className="max-w-4xl mx-auto pb-12">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-slate-900">Fichas Técnicas</h1>
-        <p className="text-slate-500">Registe e anexe as fichas técnicas e de segurança (PDF ou Fotografia) dos seus produtos.</p>
+        <h1 className="text-2xl font-bold text-slate-900">Fichas Técnicas e de Segurança</h1>
+        <p className="text-slate-500">Registe e anexe as fichas dos seus produtos (Anexo direto ou Link do Google Drive).</p>
       </div>
 
       {selectedImage && (
@@ -177,7 +196,7 @@ export default function TechnicalSheets() {
           <div className="flex justify-between items-center mb-4 border-b pb-2">
             <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
               <FileText className="text-cyan-600" /> 
-              {editingId ? 'A Editar Ficha Técnica' : 'Dados do Produto'}
+              {editingId ? 'A Editar Documento' : 'Dados do Produto / Lote de Fichas'}
             </h2>
             {editingId && (
               <button type="button" onClick={resetForm} className="text-sm font-bold text-slate-500 hover:text-red-600 flex items-center gap-1 bg-slate-100 px-3 py-1 rounded-lg">
@@ -189,9 +208,9 @@ export default function TechnicalSheets() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-2">
-                Nome do Produto *
+                Nome do Produto ou Coleção *
               </label>
-              <input type="text" placeholder="Ex: Lixívia Desinfetante Xpto" className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-cyan-500 outline-none" value={product} onChange={(e) => setProduct(e.target.value)} />
+              <input type="text" placeholder="Ex: Lixívia Xpto ou Fichas Diversey 2026" className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-cyan-500 outline-none" value={product} onChange={(e) => setProduct(e.target.value)} />
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-2">
@@ -206,31 +225,44 @@ export default function TechnicalSheets() {
             <input type="date" className="w-full md:w-1/2 p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-cyan-500 outline-none" value={date} onChange={(e) => setDate(e.target.value)} />
           </div>
 
-          <div className="mt-6 p-4 border-2 border-dashed border-cyan-200 rounded-xl bg-cyan-50/50">
-            <label className="block text-sm font-bold text-cyan-900 mb-3 flex items-center gap-2">
-              <Upload className="text-cyan-600" /> Anexar Ficha (PDF ou Fotografia)
-            </label>
-            
-            <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-              <label className="cursor-pointer bg-cyan-600 hover:bg-cyan-700 text-white px-4 py-2.5 rounded-lg text-sm font-bold transition-colors shadow-sm flex items-center gap-2">
-                <Upload size={18} /> {fileData ? 'Substituir Anexo' : 'Escolher Ficheiro'}
-                <input type="file" accept="image/*,application/pdf" className="hidden" onChange={handleFileUpload} ref={fileInputRef} />
+          {/* ZONA DE ANEXO DIRETO OU LINK EXTERNO */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-6">
+            <div className="p-4 border-2 border-dashed border-cyan-200 rounded-xl bg-cyan-50/50 flex flex-col justify-center">
+              <label className="block text-sm font-bold text-cyan-900 mb-3 flex items-center gap-2">
+                <Upload className="text-cyan-600" /> Ficheiros Leves (&lt; 800KB)
               </label>
               
-              {fileData && (
-                <div className="flex items-center gap-3 bg-white p-2 rounded-lg border border-cyan-100 shadow-sm">
-                  {fileType === 'image' ? (
-                    <img src={fileData} alt="Preview" className="h-10 w-10 object-cover rounded cursor-pointer border" onClick={() => setSelectedImage(fileData)} />
-                  ) : (
-                    <div className="h-10 w-10 bg-red-100 text-red-600 rounded flex items-center justify-center border border-red-200"><FileText size={20}/></div>
-                  )}
-                  <span className="text-xs text-emerald-600 font-bold flex items-center gap-1"><CheckCircle2 size={14}/> {fileType === 'pdf' ? 'PDF Anexado' : 'Imagem Anexada'}</span>
-                  <button type="button" onClick={() => {setFileData(null); setFileType(null); if(fileInputRef.current) fileInputRef.current.value = '';}} className="p-1 text-slate-400 hover:text-red-500"><X size={16}/></button>
-                </div>
-              )}
+              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                <label className="cursor-pointer bg-cyan-600 hover:bg-cyan-700 text-white px-4 py-2.5 rounded-lg text-sm font-bold transition-colors shadow-sm flex items-center gap-2">
+                  <Upload size={18} /> {fileData ? 'Substituir' : 'Escolher Ficheiro'}
+                  <input type="file" accept="image/*,application/pdf,.zip,application/zip" className="hidden" onChange={handleFileUpload} ref={fileInputRef} />
+                </label>
+                
+                {fileData && (
+                  <div className="flex items-center gap-2 bg-white p-2 rounded-lg border border-cyan-100 shadow-sm">
+                    {fileType === 'image' ? <ImageIcon size={20} className="text-emerald-600"/> : fileType === 'zip' ? <FileArchive size={20} className="text-amber-600"/> : <FileText size={20} className="text-red-600"/>}
+                    <span className="text-xs text-emerald-600 font-bold whitespace-nowrap">Anexado!</span>
+                    <button type="button" onClick={() => {setFileData(null); setFileType(null); if(fileInputRef.current) fileInputRef.current.value = '';}} className="p-1 text-slate-400 hover:text-red-500"><X size={16}/></button>
+                  </div>
+                )}
+              </div>
             </div>
-            <p className="text-xs text-cyan-600 mt-2 font-medium">Nota: Se tiver o PDF no telemóvel/PC, pode selecioná-lo (máx. 800KB). Caso contrário, tire uma foto nítida às folhas de papel.</p>
+
+            <div className="p-4 border-2 border-slate-200 rounded-xl bg-slate-50 flex flex-col justify-center">
+              <label className="block text-sm font-bold text-slate-700 mb-2 flex items-center gap-2">
+                <LinkIcon size={18} className="text-blue-500" /> Ficheiros Pesados (&gt; 800KB)
+              </label>
+              <p className="text-xs text-slate-500 mb-3">Cole aqui o link do seu Google Drive, OneDrive ou Dropbox para documentos grandes.</p>
+              <input 
+                type="url" 
+                placeholder="Ex: https://drive.google.com/file/d/12345..." 
+                className="w-full p-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm" 
+                value={externalLink} 
+                onChange={(e) => setExternalLink(e.target.value)} 
+              />
+            </div>
           </div>
+
         </div>
 
         {error && <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg flex items-center gap-3 text-sm"><AlertCircle size={20} /><p className="font-bold">{error}</p></div>}
@@ -259,7 +291,7 @@ export default function TechnicalSheets() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {records.map(rec => (
-              <div key={rec.id} className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow">
+              <div key={rec.id} className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow flex flex-col">
                 <div className="flex justify-between items-start mb-2">
                   <span className="text-xs text-slate-400 font-medium">Atualizado a: {new Date(rec.date).toLocaleDateString('pt-PT')}</span>
                   <div className="flex items-center gap-1">
@@ -271,19 +303,32 @@ export default function TechnicalSheets() {
                 <h3 className="font-bold text-slate-800 text-lg leading-tight mb-1">{rec.product}</h3>
                 <p className="text-sm font-medium text-cyan-700 flex items-center gap-1.5 mb-4"><Building size={14}/> {rec.supplier}</p>
                 
-                {rec.fileData ? (
-                  rec.fileType === 'pdf' ? (
-                    <button onClick={() => downloadPDF(rec.fileData!, rec.product)} className="w-full flex items-center justify-center gap-2 bg-red-50 hover:bg-red-100 text-red-700 py-2.5 rounded-lg text-sm font-bold border border-red-200 transition-colors">
-                      <FileDown size={16} /> Descarregar PDF
-                    </button>
-                  ) : (
-                    <button onClick={() => setSelectedImage(rec.fileData)} className="w-full flex items-center justify-center gap-2 bg-slate-50 hover:bg-slate-100 text-slate-700 py-2.5 rounded-lg text-sm font-bold border border-slate-200 transition-colors">
-                      <ImageIcon size={16} /> Ver Fotografia
-                    </button>
-                  )
-                ) : (
-                  <div className="w-full text-center py-2.5 text-sm text-slate-400 bg-slate-50 rounded-lg border border-slate-100 border-dashed">Sem anexo</div>
-                )}
+                <div className="mt-auto space-y-2">
+                  {/* BOTÃO DO ANEXO DIRETO */}
+                  {rec.fileData && (
+                    rec.fileType === 'pdf' || rec.fileType === 'zip' ? (
+                      <button onClick={() => downloadFile(rec.fileData!, rec.product, rec.fileType as 'pdf' | 'zip')} className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-bold border transition-colors ${rec.fileType === 'zip' ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200' : 'bg-red-50 hover:bg-red-100 text-red-700 border-red-200'}`}>
+                        {rec.fileType === 'zip' ? <FileArchive size={16} /> : <FileDown size={16} />} 
+                        Descarregar {rec.fileType === 'zip' ? 'ZIP' : 'PDF'}
+                      </button>
+                    ) : (
+                      <button onClick={() => setSelectedImage(rec.fileData)} className="w-full flex items-center justify-center gap-2 bg-slate-50 hover:bg-slate-100 text-slate-700 py-2.5 rounded-lg text-sm font-bold border border-slate-200 transition-colors">
+                        <ImageIcon size={16} /> Ver Fotografia
+                      </button>
+                    )
+                  )}
+
+                  {/* BOTÃO DO LINK DO GOOGLE DRIVE */}
+                  {rec.externalLink && (
+                    <a href={rec.externalLink} target="_blank" rel="noopener noreferrer" className="w-full flex items-center justify-center gap-2 bg-blue-50 hover:bg-blue-100 text-blue-700 py-2.5 rounded-lg text-sm font-bold border border-blue-200 transition-colors">
+                      <ExternalLink size={16} /> Abrir Link da Nuvem
+                    </a>
+                  )}
+
+                  {!rec.fileData && !rec.externalLink && (
+                    <div className="w-full text-center py-2.5 text-sm text-slate-400 bg-slate-50 rounded-lg border border-slate-100 border-dashed">Sem anexo</div>
+                  )}
+                </div>
               </div>
             ))}
           </div>
