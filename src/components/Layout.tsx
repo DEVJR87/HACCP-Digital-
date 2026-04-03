@@ -1,5 +1,5 @@
 import { Outlet, Link, useLocation } from 'react-router-dom';
-import { Thermometer, Droplet, Package, ClipboardCheck, ShieldCheck, LayoutDashboard, Menu, Users, LogOut } from 'lucide-react';
+import { Thermometer, Droplet, Package, ClipboardCheck, ShieldCheck, LayoutDashboard, Menu, Users, LogOut, FileSignature } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '../lib/utils';
 import { useAuth } from '../contexts/AuthContext';
@@ -15,9 +15,9 @@ export default function Layout() {
     { name: 'Óleos', href: '/oleos', icon: Droplet },
     { name: 'Mercadorias', href: '/mercadorias', icon: Package },
     { name: 'Higienização', href: '/limpezas', icon: ClipboardCheck },
-    { name: 'Docs Externos', href: '/pragas', icon: ShieldCheck }, // <-- Atualizado e mais profissional
+    { name: 'Docs Externos', href: '/pragas', icon: ShieldCheck },
+    { name: 'Fichas Técnicas', href: '/fichas', icon: FileSignature }, // <-- NOVO BOTÃO NO MENU
     { name: 'Equipa (PINs)', href: '/equipa', icon: Users },
-    // O menu 'Relatórios PDF' foi completamente removido daqui!
   ];
 
   return (

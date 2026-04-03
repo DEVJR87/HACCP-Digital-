@@ -6,7 +6,8 @@ import TemperatureForm from './pages/TemperatureForm';
 import OilsForm from './pages/OilsForm';
 import GoodsForm from './pages/GoodsForm';
 import CleaningForm from './pages/CleaningForm';
-import ExternalServicesForm from './pages/ExternalServicesForm'; // <-- Novo!
+import ExternalServicesForm from './pages/ExternalServicesForm';
+import TechnicalSheets from './pages/TechnicalSheets'; // <-- NOVA PÁGINA AQUI
 import Login from './pages/Login';
 import Staff from './pages/Staff';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -29,7 +30,8 @@ export default function App() {
             <Route path="oleos" element={<OilsForm />} />
             <Route path="mercadorias" element={<GoodsForm />} />
             <Route path="limpezas" element={<CleaningForm />} />
-            <Route path="pragas" element={<ExternalServicesForm />} /> {/* <-- Novo! */}
+            <Route path="pragas" element={<ExternalServicesForm />} />
+            <Route path="fichas" element={<TechnicalSheets />} /> {/* <-- NOVA ROTA AQUI */}
             <Route path="equipa" element={<Staff />} />
           </Route>
         </Routes>
