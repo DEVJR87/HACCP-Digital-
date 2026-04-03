@@ -1,0 +1,5 @@
+{
+  "name": "HACCP Digital Portugal",
+  "description": "Aplicação de gestão integral do sistema HACCP para restaurantes em Portugal, com registos de temperatura, óleos, mercadorias, higienização e exportação legal em PDF.",
+  "requestFramePermissions": []
+}
