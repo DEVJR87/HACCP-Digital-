@@ -1,4 +1,4 @@
-import { Thermometer, Droplet, Package, ClipboardCheck, AlertTriangle, Loader2, AlertCircle, Files, X, Wand2, Trash2, ShieldCheck, Clock, CheckCircle2, CalendarOff, KeyRound, UserCircle, Save } from 'lucide-react';
+import { Thermometer, Droplet, Package, ClipboardCheck, AlertTriangle, Loader2, AlertCircle, Files, X, Wand2, Trash2, ShieldCheck, Clock, CheckCircle2, CalendarOff, KeyRound, UserCircle, Save, Search } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { collection, query, where, getDocs, addDoc, deleteDoc, doc, orderBy, limit } from 'firebase/firestore';
@@ -24,6 +24,18 @@ export default function Dashboard() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [generationError, setGenerationError] = useState('');
   
+  // ESTADOS DO AUDITOR AUTOMÁTICO
+  const [isAuditing, setIsAuditing] = useState(false);
+  const [auditResults, setAuditResults] = useState<string[] | null>(null);
+
+  // Estados para o intervalo de datas do Backoffice
+  const [genStartDate, setGenStartDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 7); 
+    return d.toISOString().split('T')[0];
+  });
+  const [genEndDate, setGenEndDate] = useState(() => new Date().toISOString().split('T')[0]);
+
   const [successMessage, setSuccessMessage] = useState('');
 
   const [staffList, setStaffList] = useState<any[]>([]);
@@ -75,7 +87,6 @@ export default function Dashboard() {
       const staffSnap = await getDocs(collection(db, 'staff'));
       setStaffList(staffSnap.docs.map(d => ({ id: d.id, ...d.data() })));
 
-      // --- CORREÇÃO DA MATEMÁTICA DOS DIAS PENDENTES ---
       const qLastTemp = query(collection(db, 'temperature_logs'), orderBy('date', 'desc'), limit(1));
       const snapLastTemp = await getDocs(qLastTemp);
       if (!snapLastTemp.empty) {
@@ -83,18 +94,15 @@ export default function Dashboard() {
         lastDateObj.setHours(0, 0, 0, 0);
 
         if (lastDateObj.getTime() < todayStart.getTime()) {
-          // Só calcula se o último registo for antes de hoje
           const diffTime = todayStart.getTime() - lastDateObj.getTime();
           const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
           setDiasSemRegisto(diffDays);
         } else {
-          // Se já tem registos de hoje (ou gerados para o futuro), está tudo OK!
           setDiasSemRegisto(0);
         }
       } else {
         setDiasSemRegisto(999);
       }
-      // ---------------------------------------------------
 
       const snapDocs = await getDocs(collection(db, 'external_services'));
       const expiring: any[] = [];
@@ -113,6 +121,84 @@ export default function Dashboard() {
   };
 
   useEffect(() => { fetchDashboardData(); }, []);
+
+  // --- FUNÇÃO DO AUDITOR AUTOMÁTICO ---
+  const runAudit = async () => {
+    setIsAuditing(true);
+    setAuditResults(null);
+    try {
+      // Começa no dia 1 de Janeiro do ano atual e vai até ONTEM
+      const yearStart = new Date(new Date().getFullYear(), 0, 1);
+      const yesterday = new Date();
+      yesterday.setDate(yesterday.getDate() - 1);
+      yesterday.setHours(23, 59, 59, 999);
+
+      const q = query(collection(db, 'temperature_logs'), where('date', '>=', yearStart.toISOString()));
+      const snap = await getDocs(q);
+      
+      const loggedDates = new Set<string>();
+      snap.forEach(doc => {
+        const dateStr = doc.data().date.split('T')[0];
+        loggedDates.add(dateStr);
+      });
+
+      const missing: string[] = [];
+      let curr = new Date(yearStart);
+      curr.setHours(0,0,0,0);
+      const end = new Date(yesterday);
+      end.setHours(0,0,0,0);
+
+      while (curr <= end) {
+        const dStr = curr.toISOString().split('T')[0];
+        if (!loggedDates.has(dStr)) {
+          missing.push(dStr);
+        }
+        curr.setDate(curr.getDate() + 1);
+      }
+
+      if (missing.length === 0) {
+        setAuditResults([]); // Vazio = Tudo Perfeito
+        setIsAuditing(false);
+        return;
+      }
+
+      // Agrupar dias consecutivos para não fazer uma lista gigante
+      const ranges = [];
+      let tempStart = missing[0];
+      let tempEnd = missing[0];
+
+      for (let i = 1; i < missing.length; i++) {
+        const currentD = new Date(missing[i]);
+        const expectedD = new Date(tempEnd);
+        expectedD.setDate(expectedD.getDate() + 1);
+
+        if (currentD.getTime() === expectedD.getTime()) {
+          tempEnd = missing[i];
+        } else {
+          if (tempStart === tempEnd) {
+            ranges.push(new Date(tempStart).toLocaleDateString('pt-PT'));
+          } else {
+            ranges.push(`${new Date(tempStart).toLocaleDateString('pt-PT')} até ${new Date(tempEnd).toLocaleDateString('pt-PT')}`);
+          }
+          tempStart = missing[i];
+          tempEnd = missing[i];
+        }
+      }
+      if (tempStart === tempEnd) {
+        ranges.push(new Date(tempStart).toLocaleDateString('pt-PT'));
+      } else {
+        ranges.push(`${new Date(tempStart).toLocaleDateString('pt-PT')} até ${new Date(tempEnd).toLocaleDateString('pt-PT')}`);
+      }
+
+      setAuditResults(ranges);
+    } catch (err) {
+      console.error("Erro na auditoria", err);
+      setAuditResults(["Erro ao auditar a base de dados."]);
+    } finally {
+      setIsAuditing(false);
+    }
+  };
+  // -------------------------------------
 
   const handleExportPDF = async (type: 'combined' | 'individual' | 'oils') => {
     if (type === 'individual' && !selectedEq) { setExportError('Por favor, selecione um equipamento.'); return; }
@@ -154,6 +240,7 @@ export default function Dashboard() {
       }
       await fetchDashboardData(); 
       setShowConfirmDelete(false); setShowDevPanel(false);
+      setAuditResults(null);
       setSuccessMessage("Base de dados apagada com sucesso. Os números foram atualizados para zero!");
     } catch (error) { setGenerationError("Erro ao limpar a base de dados."); } finally { setIsDeleting(false); }
   };
@@ -161,6 +248,13 @@ export default function Dashboard() {
   const executeDataGeneration = async () => {
     setIsGenerating(true); setGenerationError('');
     try {
+      if (!genStartDate || !genEndDate) throw new Error("Selecione o intervalo de datas.");
+      
+      const startD = new Date(genStartDate); startD.setHours(0, 0, 0, 0);
+      const endD = new Date(genEndDate); endD.setHours(23, 59, 59, 999);
+      
+      if (startD > endD) throw new Error("A data de início não pode ser superior à data de fim.");
+
       const staffSnap = await getDocs(collection(db, 'staff'));
       const staffList = staffSnap.docs.map(d => ({ id: d.id, ...d.data() }));
       if (staffList.length === 0) throw new Error("Crie pelo menos um funcionário.");
@@ -176,8 +270,8 @@ export default function Dashboard() {
       } as any;
       const supKeys = Object.keys(suppliersData);
 
-      let current = new Date(new Date().getFullYear(), 0, 1); 
-      const end = new Date();
+      let current = new Date(startD); 
+      const end = new Date(endD);
       const promises = [];
       const daysSinceLastOilChange: Record<string, number> = {};
 
@@ -255,7 +349,8 @@ export default function Dashboard() {
       
       await fetchDashboardData(); 
       setShowConfirmGen(false); setShowDevPanel(false);
-      setSuccessMessage("O Histórico Completo de 2026 foi gerado com sucesso. Todos os dados estão agora disponíveis!");
+      setAuditResults(null);
+      setSuccessMessage("O Histórico do período selecionado foi gerado com sucesso!");
       
     } catch(err: any) { setGenerationError(err.message || "Erro."); } finally { setIsGenerating(false); }
   };
@@ -461,32 +556,72 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+      
       {showDevPanel && (
         <div className="mt-8 bg-slate-900 rounded-xl p-6 border border-slate-800 shadow-2xl animate-in fade-in slide-in-from-bottom-4">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
-            <div>
+          <div className="flex flex-col xl:flex-row items-start justify-between gap-6">
+            <div className="w-full xl:w-auto">
               <h3 className="text-white font-bold text-lg flex items-center gap-2"><Wand2 className="text-blue-400" /> Ferramenta de Backoffice</h3>
-              <p className="text-slate-400 text-sm mt-1">Pode gerar histórico automático ou apagar todos os registos da base de dados.</p>
-              {generationError && <p className="text-red-400 text-sm mt-2">{generationError}</p>}
+              <p className="text-slate-400 text-sm mt-1 mb-4">Gira o histórico automático ou faça auditorias à base de dados.</p>
+              
+              {/* O NOVO AUDITOR AUTOMÁTICO */}
+              <button onClick={runAudit} disabled={isAuditing} className="bg-slate-800 hover:bg-slate-700 text-emerald-400 px-4 py-2.5 rounded-lg font-bold flex items-center gap-2 text-sm transition-colors border border-slate-700">
+                {isAuditing ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
+                Auditar Falhas (Este Ano)
+              </button>
+
+              {auditResults !== null && (
+                <div className="mt-4 bg-slate-800 p-4 rounded-lg border border-slate-700 max-w-md">
+                  {auditResults.length === 0 ? (
+                    <p className="text-emerald-400 font-bold text-sm flex items-center gap-2"><CheckCircle2 size={16}/> Parabéns! Não há dias em falta neste ano.</p>
+                  ) : (
+                    <div>
+                      <p className="text-orange-400 font-bold text-sm mb-2 flex items-center gap-2"><AlertTriangle size={16}/> Falta preencher os seguintes dias:</p>
+                      <ul className="list-disc pl-5 space-y-1">
+                        {auditResults.map((res, i) => (
+                          <li key={i} className="text-slate-300 text-xs font-mono">{res}</li>
+                        ))}
+                      </ul>
+                      <p className="text-xs text-slate-500 mt-3">Copie as datas acima para o injetor de dados ao lado.</p>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-            <div className="flex flex-col gap-2 shrink-0">
+
+            <div className="flex flex-col gap-3 shrink-0 w-full xl:w-auto mt-4 xl:mt-0">
+              
               {!showConfirmDelete ? (
-                <button onClick={() => setShowConfirmDelete(true)} className="bg-slate-800 hover:bg-slate-700 text-red-400 px-4 py-2 rounded-lg font-bold flex items-center justify-center gap-2 text-sm"><Trash2 size={16} /> Limpar Histórico Atual</button>
+                <button onClick={() => setShowConfirmDelete(true)} className="bg-slate-800 hover:bg-slate-700 text-red-400 px-4 py-2.5 rounded-lg font-bold flex items-center justify-center gap-2 text-sm w-full transition-colors border border-slate-700"><Trash2 size={16} /> Limpar Histórico Atual</button>
               ) : (
-                <div className="flex items-center gap-2 bg-red-900/30 p-2 rounded-lg border border-red-900">
-                  <span className="text-red-400 font-medium text-xs px-2">Tem a certeza?</span>
-                  <button onClick={() => setShowConfirmDelete(false)} className="bg-slate-700 text-white px-3 py-1 rounded-md text-xs">Cancelar</button>
-                  <button onClick={handleClearDatabase} disabled={isDeleting} className="bg-red-600 text-white px-3 py-1 rounded-md text-xs font-bold disabled:opacity-50">Apagar Tudo</button>
+                <div className="flex flex-col sm:flex-row items-center gap-3 bg-red-900/30 p-3 rounded-lg border border-red-900">
+                  <span className="text-red-400 font-medium text-sm px-2">Tem a certeza?</span>
+                  <div className="flex gap-2 w-full sm:w-auto">
+                    <button onClick={() => setShowConfirmDelete(false)} className="flex-1 sm:flex-none bg-slate-700 text-white px-4 py-2 rounded-md text-sm hover:bg-slate-600 transition-colors">Cancelar</button>
+                    <button onClick={handleClearDatabase} disabled={isDeleting} className="flex-1 sm:flex-none bg-red-600 text-white px-4 py-2 rounded-md text-sm font-bold disabled:opacity-50 hover:bg-red-700 transition-colors">Apagar Tudo</button>
+                  </div>
                 </div>
               )}
+
               {!showConfirmGen ? (
-                <button onClick={() => setShowConfirmGen(true)} className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-bold flex items-center justify-center gap-2 text-sm"><Wand2 size={16} /> Gerar Histórico Duplo (2026)</button>
+                <button onClick={() => setShowConfirmGen(true)} className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-lg font-bold flex items-center justify-center gap-2 text-sm w-full transition-colors"><Wand2 size={16} /> Gerar Histórico (Escolher Datas)</button>
               ) : (
-                <div className="flex items-center gap-2 bg-slate-800 p-2 rounded-lg border border-blue-900">
-                  <button onClick={() => setShowConfirmGen(false)} className="bg-slate-700 text-white px-3 py-1 rounded-md text-xs">Cancelar</button>
-                  <button onClick={executeDataGeneration} disabled={isGenerating} className="bg-blue-600 text-white px-3 py-1 rounded-md text-xs font-bold disabled:opacity-50">Injetar Dados</button>
+                <div className="flex flex-col gap-3 bg-slate-800 p-3.5 rounded-lg border border-blue-900 shadow-inner w-full sm:w-auto">
+                  <div className="flex flex-col sm:flex-row items-center gap-2 justify-center sm:justify-start">
+                    <input type="date" value={genStartDate} onChange={e => setGenStartDate(e.target.value)} className="p-2 rounded-md bg-slate-700 text-white text-sm border border-slate-600 outline-none focus:border-blue-500 w-full sm:w-auto" />
+                    <span className="text-slate-400 text-sm font-medium hidden sm:block">até</span>
+                    <input type="date" value={genEndDate} onChange={e => setGenEndDate(e.target.value)} className="p-2 rounded-md bg-slate-700 text-white text-sm border border-slate-600 outline-none focus:border-blue-500 w-full sm:w-auto" />
+                  </div>
+                  <div className="flex gap-2 justify-end w-full">
+                    <button onClick={() => setShowConfirmGen(false)} className="flex-1 sm:flex-none bg-slate-700 text-white px-4 py-2 rounded-md text-sm font-bold hover:bg-slate-600 transition-colors">Cancelar</button>
+                    <button onClick={executeDataGeneration} disabled={isGenerating} className="flex-1 sm:flex-none bg-blue-600 text-white px-4 py-2 rounded-md text-sm font-bold hover:bg-blue-700 transition-colors disabled:opacity-50 flex justify-center items-center gap-2">
+                      {isGenerating ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />} Injetar Dados
+                    </button>
+                  </div>
+                  {generationError && <p className="text-red-400 text-xs font-bold text-center mt-1">{generationError}</p>}
                 </div>
               )}
+
             </div>
           </div>
         </div>
