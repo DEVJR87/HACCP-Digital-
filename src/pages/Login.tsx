@@ -1,125 +1,81 @@
-import { useState } from 'react';
-import { Mail, Lock, Store, Loader2, AlertCircle, ArrowRight, ShieldCheck } from 'lucide-react';
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
-import { auth, db } from '../lib/firebase';
+import { useState, FormEvent } from 'react';
+import { signInWithEmailAndPassword } from 'firebase/auth';
+import { auth } from '../lib/firebase';
+import { useNavigate } from 'react-router-dom';
+import { ClipboardCheck, AlertCircle } from 'lucide-react';
 
 export default function Login() {
-  const [isRegistering, setIsRegistering] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [restaurantName, setRestaurantName] = useState('');
-  
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const navigate = useNavigate();
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
-
     try {
-      if (isRegistering) {
-        if (!restaurantName) throw new Error('Por favor, insira o nome do restaurante.');
-        
-        // 1. Cria o utilizador no Firebase Auth
-        const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-        const user = userCredential.user;
-
-        // 2. Define 7 dias de teste
-        const trialEndDate = new Date();
-        trialEndDate.setDate(trialEndDate.getDate() + 7);
-
-        // 3. Cria o documento da empresa (É aqui que o SaaS começa!)
-        await setDoc(doc(db, 'companies', user.uid), {
-          companyName: restaurantName,
-          email: email,
-          status: 'trial',
-          trialEndsAt: trialEndDate.toISOString(),
-          createdAt: new Date().toISOString()
-        });
-
-      } else {
-        await signInWithEmailAndPassword(auth, email, password);
-      }
+      await signInWithEmailAndPassword(auth, email, password);
+      navigate('/');
     } catch (err: any) {
-      console.error(err);
-      if (err.code === 'auth/email-already-in-use') setError('Este email já está registado.');
-      else if (err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential') setError('Email ou password incorretos.');
-      else setError('Ocorreu um erro no acesso. Tente novamente.');
+      if (err.code === 'auth/invalid-credential') {
+        setError('Email ou password incorretos.');
+      } else {
+        setError('Erro ao iniciar sessão. Verifique se ativou o Email/Password na consola do Firebase.');
+      }
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-900 flex flex-col justify-center items-center p-4 relative overflow-hidden">
-      <div className="absolute top-[-10%] left-[-10%] w-96 h-96 bg-blue-600/20 rounded-full blur-3xl"></div>
-      <div className="absolute bottom-[-10%] right-[-10%] w-96 h-96 bg-emerald-600/20 rounded-full blur-3xl"></div>
-
-      <div className="w-full max-w-md z-10">
-        <div className="text-center mb-8">
-          <div className="bg-white p-3 rounded-2xl inline-block shadow-lg mb-4">
-            <img src="/logo.png" alt="Logótipo" className="w-20 h-20 object-contain" />
-          </div>
-          <h1 className="text-3xl font-bold text-white mb-2">HACCP Digital</h1>
-          <p className="text-slate-400">
-            {isRegistering ? 'Registe o seu restaurante agora.' : 'Bem-vindo de volta.'}
-          </p>
+    <div className="min-h-screen bg-slate-50 flex flex-col justify-center items-center p-4">
+      <div className="mb-8 flex flex-col items-center">
+        <div className="bg-blue-600 p-4 rounded-2xl mb-4 shadow-lg shadow-blue-200">
+          <ClipboardCheck className="text-white" size={48} />
         </div>
-
-        <div className="bg-white rounded-2xl shadow-2xl overflow-hidden">
-          {isRegistering && (
-            <div className="bg-emerald-50 p-4 border-b border-emerald-100 flex items-start gap-3">
-              <ShieldCheck className="text-emerald-600 shrink-0 mt-0.5" size={20} />
-              <div>
-                <p className="text-sm font-bold text-emerald-800">7 Dias de Teste Grátis</p>
-                <p className="text-xs text-emerald-600 mt-0.5">Explore todas as funcionalidades sem compromisso.</p>
-              </div>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-5">
-            {isRegistering && (
-              <div>
-                <label className="block text-sm font-bold text-slate-700 mb-1.5">Nome do Restaurante</label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400"><Store size={18} /></div>
-                  <input type="text" required className="w-full pl-10 pr-4 py-3 bg-slate-50 border rounded-xl outline-none text-sm" placeholder="Ex: Restaurante O Júnior" value={restaurantName} onChange={(e) => setRestaurantName(e.target.value)} />
-                </div>
-              </div>
-            )}
-
-            <div>
-              <label className="block text-sm font-bold text-slate-700 mb-1.5">Email</label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400"><Mail size={18} /></div>
-                <input type="email" required className="w-full pl-10 pr-4 py-3 bg-slate-50 border rounded-xl outline-none text-sm" placeholder="geral@restaurante.pt" value={email} onChange={(e) => setEmail(e.target.value)} />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-bold text-slate-700 mb-1.5">Password</label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400"><Lock size={18} /></div>
-                <input type="password" required className="w-full pl-10 pr-4 py-3 bg-slate-50 border rounded-xl outline-none text-sm" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} />
-              </div>
-            </div>
-
-            {error && <div className="p-3 bg-red-50 text-red-600 text-sm font-bold rounded-lg flex items-center gap-2"><AlertCircle size={16} /> {error}</div>}
-
-            <button type="submit" disabled={loading} className="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl flex justify-center items-center gap-2">
-              {loading ? <Loader2 size={20} className="animate-spin" /> : <>{isRegistering ? 'Começar Teste Grátis' : 'Entrar'}<ArrowRight size={18} /></>}
-            </button>
-          </form>
-          
-          <div className="px-6 py-4 bg-slate-50 border-t text-center">
-            <button onClick={() => { setIsRegistering(!isRegistering); setError(''); }} className="text-sm font-bold text-blue-600">
-              {isRegistering ? 'Já tem conta? Faça Login' : 'Ainda não tem conta? Registe-se'}
-            </button>
-          </div>
-        </div>
+        <h1 className="text-3xl font-bold text-slate-900">HACCP Digital</h1>
+        <p className="text-slate-500 mt-2">Acesso Reservado à Gerência</p>
       </div>
+      
+      <form onSubmit={handleLogin} className="bg-white p-8 rounded-2xl shadow-sm border border-slate-100 w-full max-w-md space-y-6">
+        {error && (
+          <div className="p-4 bg-red-50 text-red-700 rounded-xl flex items-start gap-3 text-sm border border-red-100">
+            <AlertCircle size={20} className="shrink-0 mt-0.5" /> 
+            <p>{error}</p>
+          </div>
+        )}
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-2">Email do Gerente</label>
+          <input 
+            type="email" 
+            required 
+            className="w-full p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all" 
+            value={email} 
+            onChange={e => setEmail(e.target.value)} 
+            placeholder="gerente@restaurante.pt"
+          />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-2">Password</label>
+          <input 
+            type="password" 
+            required 
+            className="w-full p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all" 
+            value={password} 
+            onChange={e => setPassword(e.target.value)} 
+            placeholder="••••••••"
+          />
+        </div>
+        <button 
+          type="submit" 
+          disabled={loading}
+          className="w-full py-3.5 bg-blue-600 text-white rounded-xl font-medium hover:bg-blue-700 transition-colors disabled:opacity-70"
+        >
+          {loading ? 'A entrar...' : 'Entrar no Sistema'}
+        </button>
+      </form>
     </div>
   );
 }
