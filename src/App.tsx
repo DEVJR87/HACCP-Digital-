@@ -7,7 +7,7 @@ import OilsForm from './pages/OilsForm';
 import GoodsForm from './pages/GoodsForm';
 import CleaningForm from './pages/CleaningForm';
 import ExternalServicesForm from './pages/ExternalServicesForm';
-import TechnicalSheets from './pages/TechnicalSheets'; // <-- NOVA PÁGINA AQUI
+import TechnicalSheets from './pages/TechnicalSheets';
 import Login from './pages/Login';
 import Staff from './pages/Staff';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
@@ -31,7 +31,7 @@ export default function App() {
             <Route path="mercadorias" element={<GoodsForm />} />
             <Route path="limpezas" element={<CleaningForm />} />
             <Route path="pragas" element={<ExternalServicesForm />} />
-            <Route path="fichas" element={<TechnicalSheets />} /> {/* <-- NOVA ROTA AQUI */}
+            <Route path="fichas" element={<TechnicalSheets />} />
             <Route path="equipa" element={<Staff />} />
           </Route>
         </Routes>
