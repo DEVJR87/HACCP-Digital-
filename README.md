@@ -1,5 +1,4 @@
 <img width="1536" height="1024" alt="Design do logo HACCP Digital" src="https://github.com/user-attachments/assets/f214dd11-67f7-4469-8646-e6beb6408c2f" />
-
 # 🍽️ HACCP Digital
 
 **HACCP Digital** é uma aplicação web moderna (PWA) desenvolvida para digitalizar, automatizar e simplificar os registos obrigatórios de Segurança Alimentar (HACCP) em estabelecimentos de restauração. 
@@ -65,6 +64,5 @@ Abra o seu navegador em http://localhost:5173.
 ☁️ Publicação (Deploy)
 Este projeto está perfeitamente otimizado para ser publicado no Vercel.
 Inclui o ficheiro vercel.json nativo para gestão correta de rotas (evitando erros 404 em recarregamentos de página). Lembre-se apenas de configurar as Environment Variables no painel do Vercel antes de fazer o Deploy.
-
 Desenvolvido para revolucionar a gestão documental no setor da restauração.
 <img width="1536" height="1024" alt="Design do logo HACCP Digital" src="https://github.com/user-attachments/assets/f214dd11-67f7-4469-8646-e6beb6408c2f" />
