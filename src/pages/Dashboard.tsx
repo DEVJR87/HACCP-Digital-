@@ -1,7 +1,7 @@
-import { Thermometer, Droplet, Package, ClipboardCheck, AlertTriangle, Loader2, AlertCircle, Files, X, Wand2, Trash2, ShieldCheck, Clock, CheckCircle2, CalendarOff, KeyRound, UserCircle, Save, Search } from 'lucide-react';
+import { Thermometer, Droplet, Package, ClipboardCheck, AlertTriangle, Loader2, AlertCircle, Files, X, Wand2, Trash2, ShieldCheck, Clock, CheckCircle2, CalendarOff, KeyRound, UserCircle, Save, Search, Database } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useState, useEffect } from 'react';
-import { collection, query, where, getDocs, addDoc, deleteDoc, doc, orderBy, limit } from 'firebase/firestore';
+import { collection, query, where, getDocs, addDoc, deleteDoc, doc, orderBy, limit, updateDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { generateHACCPReportCombined, generateHACCPReportSingleEquipment, generateHACCPReportOils } from '../lib/pdfGenerator';
 import { startOfMonth, endOfMonth } from 'date-fns';
@@ -24,11 +24,9 @@ export default function Dashboard() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [generationError, setGenerationError] = useState('');
   
-  // ESTADOS DO AUDITOR AUTOMÁTICO
   const [isAuditing, setIsAuditing] = useState(false);
   const [auditResults, setAuditResults] = useState<string[] | null>(null);
 
-  // Estados para o intervalo de datas do Backoffice
   const [genStartDate, setGenStartDate] = useState(() => {
     const d = new Date();
     d.setDate(d.getDate() - 7); 
@@ -122,12 +120,10 @@ export default function Dashboard() {
 
   useEffect(() => { fetchDashboardData(); }, []);
 
-  // --- FUNÇÃO DO AUDITOR AUTOMÁTICO ---
   const runAudit = async () => {
     setIsAuditing(true);
     setAuditResults(null);
     try {
-      // Começa no dia 1 de Janeiro do ano atual e vai até ONTEM
       const yearStart = new Date(new Date().getFullYear(), 0, 1);
       const yesterday = new Date();
       yesterday.setDate(yesterday.getDate() - 1);
@@ -157,12 +153,11 @@ export default function Dashboard() {
       }
 
       if (missing.length === 0) {
-        setAuditResults([]); // Vazio = Tudo Perfeito
+        setAuditResults([]); 
         setIsAuditing(false);
         return;
       }
 
-      // Agrupar dias consecutivos para não fazer uma lista gigante
       const ranges = [];
       let tempStart = missing[0];
       let tempEnd = missing[0];
@@ -198,7 +193,6 @@ export default function Dashboard() {
       setIsAuditing(false);
     }
   };
-  // -------------------------------------
 
   const handleExportPDF = async (type: 'combined' | 'individual' | 'oils') => {
     if (type === 'individual' && !selectedEq) { setExportError('Por favor, selecione um equipamento.'); return; }
@@ -402,6 +396,39 @@ export default function Dashboard() {
     } catch (err) { setClosedError('Erro ao registar o encerramento da loja.'); } finally { setIsClosingDay(false); }
   };
 
+  // --- NOVA FUNÇÃO PARA PREPARAR SAAS (FASE 1) ---
+  const handlePrepareForSaaS = async () => {
+    if(!window.confirm("Atenção: Este processo vai carimbar todos os dados atuais com o seu ID mestre para proteger a sua conta. Deseja avançar?")) return;
+    
+    setIsGenerating(true);
+    setGenerationError('');
+    try {
+      const collectionsToMigrate = ['temperature_logs', 'oil_logs', 'goods_logs', 'cleaning_logs', 'equipments', 'staff', 'external_services', 'technical_sheets'];
+      let updatedCount = 0;
+
+      for (const colName of collectionsToMigrate) {
+        const snap = await getDocs(collection(db, colName));
+        const promises = snap.docs.map(d => {
+          const data = d.data();
+          // Se não tem carimbo, passa a ser do master_junior
+          if (!data.companyId) {
+            updatedCount++;
+            return updateDoc(doc(db, colName, d.id), { companyId: 'master_junior' });
+          }
+          return Promise.resolve();
+        });
+        await Promise.all(promises);
+      }
+      
+      setSuccessMessage(`Fase 1 Concluída! Base de dados preparada para o formato SaaS. ${updatedCount} registos foram protegidos e associados à sua conta Mestre.`);
+    } catch(err: any) {
+      setGenerationError("Erro ao preparar base de dados: " + err.message);
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+  // -----------------------------------------------
+
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12 relative">
       
@@ -564,11 +591,18 @@ export default function Dashboard() {
               <h3 className="text-white font-bold text-lg flex items-center gap-2"><Wand2 className="text-blue-400" /> Ferramenta de Backoffice</h3>
               <p className="text-slate-400 text-sm mt-1 mb-4">Gira o histórico automático ou faça auditorias à base de dados.</p>
               
-              {/* O NOVO AUDITOR AUTOMÁTICO */}
-              <button onClick={runAudit} disabled={isAuditing} className="bg-slate-800 hover:bg-slate-700 text-emerald-400 px-4 py-2.5 rounded-lg font-bold flex items-center gap-2 text-sm transition-colors border border-slate-700">
-                {isAuditing ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
-                Auditar Falhas (Este Ano)
-              </button>
+              <div className="flex flex-wrap gap-3">
+                <button onClick={runAudit} disabled={isAuditing} className="bg-slate-800 hover:bg-slate-700 text-emerald-400 px-4 py-2.5 rounded-lg font-bold flex items-center gap-2 text-sm transition-colors border border-slate-700">
+                  {isAuditing ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
+                  Auditar Falhas (Este Ano)
+                </button>
+
+                {/* NOVO BOTÃO DA FASE 1 PARA SAAS */}
+                <button onClick={handlePrepareForSaaS} disabled={isGenerating} className="bg-slate-800 hover:bg-slate-700 text-indigo-400 px-4 py-2.5 rounded-lg font-bold flex items-center gap-2 text-sm transition-colors border border-slate-700 shadow-[0_0_15px_rgba(79,70,229,0.3)]">
+                  {isGenerating ? <Loader2 size={16} className="animate-spin" /> : <Database size={16} />}
+                  Preparar App para SaaS (Proteger Dados)
+                </button>
+              </div>
 
               {auditResults !== null && (
                 <div className="mt-4 bg-slate-800 p-4 rounded-lg border border-slate-700 max-w-md">
