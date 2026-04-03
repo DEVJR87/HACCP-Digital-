@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Save, AlertCircle, Clock, UserCircle, KeyRound, CheckCircle2, ClipboardCheck, Loader2, CalendarDays, FileDown, Plus } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import { collection, addDoc, onSnapshot, query, where, getDocs } from 'firebase/firestore';
+import { Save, AlertCircle, Clock, UserCircle, KeyRound, CheckCircle2, ClipboardCheck, Loader2, CalendarDays, FileDown, Plus, XCircle, Edit2, Trash2, X } from 'lucide-react';
+import { collection, addDoc, onSnapshot, query, where, getDocs, doc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { generateHACCPReportCleaning } from '../lib/pdfGenerator';
 import { startOfMonth, endOfMonth } from 'date-fns';
@@ -18,15 +17,15 @@ const getCurrentMonthYYYYMM = () => {
 };
 
 export default function CleaningForm() {
-  const navigate = useNavigate();
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  
+  // ESTADO PARA SABER SE ESTAMOS A EDITAR
+  const [editingId, setEditingId] = useState<string | null>(null);
   
   const [datetime, setDatetime] = useState(getCurrentDateTimeLocal());
   const [area, setArea] = useState('WC Homens');
   const [tasks, setTasks] = useState<string[]>([]);
-  
-  // NOVO ESTADO: Caixa de texto para tarefas extra
   const [customTask, setCustomTask] = useState('');
   
   const [staffId, setStaffId] = useState('');
@@ -40,6 +39,8 @@ export default function CleaningForm() {
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState('');
 
+  const [todayCleanings, setTodayCleanings] = useState<Record<string, any[]>>({});
+
   const areaTasks: Record<string, string[]> = {
     'WC Homens': ['Reposição de Papel/Sabonete', 'Higienização de Sanitários e Pisos'],
     'WC Senhoras': ['Reposição de Papel/Sabonete', 'Higienização de Sanitários e Pisos'],
@@ -47,11 +48,48 @@ export default function CleaningForm() {
     'Sala de Refeições': ['Pavimentos', 'Mesas e Cadeiras', 'Vidros e Janelas']
   };
 
+  const fetchTodayStatus = async () => {
+    try {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const q = query(collection(db, 'cleaning_logs'), where('date', '>=', today.toISOString()));
+      const snap = await getDocs(q);
+      
+      const logsByArea: Record<string, any[]> = {};
+      snap.forEach(doc => {
+        const data = doc.data();
+        const logDate = new Date(data.date);
+        const timeStr = logDate.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+        
+        if (!logsByArea[data.area]) logsByArea[data.area] = [];
+        logsByArea[data.area].push({
+          id: doc.id, // Guardamos o ID para podermos editar/apagar
+          time: timeStr,
+          staffName: data.staffName,
+          tasks: data.tasks || [], 
+          timestamp: logDate.getTime(),
+          originalDate: data.date
+        });
+      });
+
+      Object.keys(logsByArea).forEach(areaKey => {
+        logsByArea[areaKey].sort((a, b) => a.timestamp - b.timestamp);
+      });
+
+      setTodayCleanings(logsByArea);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   useEffect(() => {
     const unsubStaff = onSnapshot(collection(db, 'staff'), (snapshot) => {
       const sList: Staff[] = []; snapshot.forEach((doc) => sList.push({ id: doc.id, ...doc.data() } as Staff));
-      setStaffList(sList); setIsLoading(false);
+      setStaffList(sList);
     });
+
+    fetchTodayStatus().then(() => setIsLoading(false));
+
     return () => unsubStaff();
   }, []);
 
@@ -63,14 +101,18 @@ export default function CleaningForm() {
       const q = query(collection(db, 'cleaning_logs'), where('date', '>=', start), where('date', '<=', end));
       const querySnapshot = await getDocs(q);
       const logs: any[] = [];
+      
       querySnapshot.forEach((doc) => {
         const data = doc.data();
-        if (exportGroup === 'Todas as Áreas (Completo)') logs.push({ id: doc.id, ...data });
-        else if (exportGroup === 'WC Homens' && data.area === 'WC Homens') logs.push({ id: doc.id, ...data });
-        else if (exportGroup === 'WC Senhoras' && data.area === 'WC Senhoras') logs.push({ id: doc.id, ...data });
-        else if (exportGroup === 'Cozinha e Sala' && (data.area === 'Cozinha' || data.area === 'Sala de Refeições')) logs.push({ id: doc.id, ...data });
+        if (exportGroup === 'Todas as Áreas (Completo)') {
+          logs.push({ id: doc.id, ...data });
+        } else if (data.area === exportGroup) {
+          logs.push({ id: doc.id, ...data });
+        }
       });
+
       logs.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+      
       if (logs.length === 0) {
         setExportError(`Não existem limpezas registadas para "${exportGroup}" neste mês.`); setIsExporting(false); return;
       }
@@ -78,52 +120,99 @@ export default function CleaningForm() {
     } catch (err) { setExportError('Erro ao gerar o PDF.'); } finally { setIsExporting(false); }
   };
 
+  // --- NOVAS FUNÇÕES PARA EDITAR E APAGAR ---
+  const handleEdit = (log: any, areaName: string) => {
+    setEditingId(log.id);
+    setArea(areaName);
+    
+    // Converte a data para o formato do input
+    const d = new Date(log.originalDate);
+    const offset = d.getTimezoneOffset() * 60000;
+    setDatetime(new Date(d.getTime() - offset).toISOString().slice(0, 16));
+
+    // Separa as tarefas padrão das tarefas escritas à mão
+    const standardTasks = areaTasks[areaName] || [];
+    const logTasks = log.tasks || [];
+    const matchedTasks = logTasks.filter((t: string) => standardTasks.includes(t));
+    const customTasksArr = logTasks.filter((t: string) => !standardTasks.includes(t));
+
+    setTasks(matchedTasks);
+    setCustomTask(customTasksArr.join(', ')); // Junta as tarefas extras se houver mais de uma
+    setPin(''); // Obriga a assinar de novo para gravar
+    
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDelete = async (id: string) => {
+    if (window.confirm('Tem a certeza que quer apagar este registo de limpeza?')) {
+      try {
+        await deleteDoc(doc(db, 'cleaning_logs', id));
+        setSuccess('Registo apagado com sucesso!');
+        await fetchTodayStatus();
+        setTimeout(() => setSuccess(''), 3000);
+      } catch (err) {
+        setError('Erro ao apagar o registo.');
+      }
+    }
+  };
+
+  const resetForm = () => {
+    setEditingId(null);
+    setDatetime(getCurrentDateTimeLocal());
+    setTasks([]);
+    setCustomTask('');
+    setPin('');
+  };
+  // ------------------------------------------
+
   const handleTaskToggle = (task: string) => {
     setTasks(prev => prev.includes(task) ? prev.filter(t => t !== task) : [...prev, task]);
   };
 
   const handleAreaChange = (newArea: string) => { 
-    setArea(newArea); 
-    setTasks([]); 
-    setCustomTask(''); 
+    setArea(newArea); setTasks([]); setCustomTask(''); 
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault(); setError(''); setSuccess('');
     
-    // Verifica se tem alguma tarefa (das checkboxes OU da caixa de texto)
     const hasAnyTask = tasks.length > 0 || customTask.trim().length > 0;
     
     if (!datetime || !hasAnyTask || !staffId || !pin) { setError('Por favor, selecione ou escreva pelo menos uma tarefa, escolha o seu nome e insira o PIN.'); return; }
     
     const selectedStaff = staffList.find(s => s.id === staffId);
-    if (!selectedStaff || selectedStaff.pin !== pin) { setError('PIN incorreto para o funcionário selecionado.'); return; }
+    if (!selectedStaff || selectedStaff.pin !== pin) { setError('PIN incorreto.'); return; }
 
     setIsSubmitting(true);
     try {
-      // Junta as tarefas das checkboxes com a tarefa escrita (se existir)
       const finalTasks = [...tasks];
-      if (customTask.trim()) {
-        finalTasks.push(customTask.trim());
-      }
+      if (customTask.trim()) finalTasks.push(customTask.trim());
 
-      await addDoc(collection(db, 'cleaning_logs'), { 
+      const payload = {
         date: new Date(datetime).toISOString(), 
         area, 
         tasks: finalTasks, 
         staffId: selectedStaff.id, 
         staffName: selectedStaff.name 
-      });
+      };
+
+      if (editingId) {
+        // Atualizar registo existente
+        await updateDoc(doc(db, 'cleaning_logs', editingId), payload);
+        setSuccess(`Registo atualizado com sucesso!`);
+      } else {
+        // Criar novo registo
+        await addDoc(collection(db, 'cleaning_logs'), payload);
+        setSuccess(`Registo de limpeza guardado com sucesso!`);
+      }
       
-      setSuccess(`Registo de limpeza de ${area} guardado com sucesso!`);
-      setTasks([]); 
-      setCustomTask('');
-      setPin('');
+      resetForm();
+      await fetchTodayStatus();
       setTimeout(() => setSuccess(''), 3000);
     } catch (err) { setError('Erro ao guardar o registo.'); } finally { setIsSubmitting(false); }
   };
 
-  if (isLoading) return <div className="p-8 text-center text-slate-500">A carregar...</div>;
+  if (isLoading) return <div className="p-8 text-center text-slate-500"><Loader2 className="animate-spin mx-auto" /></div>;
 
   return (
     <div className="max-w-4xl mx-auto pb-12">
@@ -131,13 +220,16 @@ export default function CleaningForm() {
         <div><h1 className="text-2xl font-bold text-slate-900">Plano de Higienização</h1><p className="text-slate-500">Registe as limpezas diárias, semanais e mensais.</p></div>
       </div>
 
-      <div className="bg-purple-100 border-2 border-purple-300 p-4 rounded-xl mb-6 shadow-sm">
+      <div className="bg-purple-50 border-2 border-purple-200 p-4 rounded-xl mb-6 shadow-sm">
         <h3 className="text-purple-900 font-bold mb-3 flex items-center gap-2"><FileDown size={18} /> Exportar Relatório em PDF</h3>
         <div className="flex flex-col sm:flex-row items-center gap-3">
           <div className="flex-1 w-full">
             <select className="w-full p-3 border border-purple-200 rounded-lg outline-none text-sm focus:ring-2 focus:ring-purple-500 bg-white font-bold text-slate-700 shadow-sm" value={exportGroup} onChange={(e) => setExportGroup(e.target.value)}>
-              <option value="WC Homens">Apenas WC Homens</option><option value="WC Senhoras">Apenas WC Senhoras</option>
-              <option value="Cozinha e Sala">Zonas de Serviço (Cozinha e Sala)</option><option value="Todas as Áreas (Completo)">Todas as Áreas (Completo)</option>
+              <option value="WC Homens">Apenas WC Homens</option>
+              <option value="WC Senhoras">Apenas WC Senhoras</option>
+              <option value="Cozinha">Apenas Cozinha</option>
+              <option value="Sala de Refeições">Apenas Sala de Refeições</option>
+              <option value="Todas as Áreas (Completo)">Todas as Áreas (Completo)</option>
             </select>
           </div>
           <div className="flex items-center gap-2 bg-white px-4 py-2.5 rounded-lg border border-purple-200 w-full sm:w-auto shadow-sm">
@@ -151,8 +243,62 @@ export default function CleaningForm() {
         {exportError && <p className="mt-3 text-sm text-red-600 font-medium flex items-center gap-1"><AlertCircle size={16} /> {exportError}</p>}
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      {/* PAINEL INTELIGENTE DE ESTADO */}
+      <div className="mb-8 bg-purple-50/50 border border-purple-100 rounded-xl p-4 shadow-sm">
+        <h3 className="text-sm font-bold text-purple-900 mb-3 flex items-center gap-2">
+          <AlertCircle size={16} /> Estado das Limpezas Hoje
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {Object.keys(areaTasks).map(areaName => {
+            const logs = todayCleanings[areaName] || [];
+            const isDone = logs.length > 0;
+            return (
+              <div key={areaName} className={`p-3 rounded-lg border ${isDone ? 'bg-white border-emerald-200' : 'bg-white border-red-200 shadow-[0_0_8px_rgba(220,38,38,0.15)]'}`}>
+                <div className="font-bold text-slate-800 text-sm mb-2">{areaName}</div>
+                {isDone ? (
+                  <div className="space-y-2">
+                    {logs.map((l, idx) => (
+                      <div key={idx} className="bg-slate-50 p-2 rounded-md border border-slate-200 shadow-sm relative group">
+                        <div className="flex justify-between items-start">
+                          <p className="text-xs font-bold text-slate-700 flex items-center gap-1">
+                            <CheckCircle2 size={14} className="text-emerald-500" /> {l.time} - {l.staffName}
+                          </p>
+                          <div className="flex items-center gap-1">
+                            <button onClick={() => handleEdit(l, areaName)} className="p-1 text-slate-400 hover:text-purple-600 hover:bg-purple-100 rounded transition-colors" title="Editar"><Edit2 size={14}/></button>
+                            <button onClick={() => handleDelete(l.id)} className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-100 rounded transition-colors" title="Apagar"><Trash2 size={14}/></button>
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-slate-500 ml-4 mt-1 line-clamp-2" title={l.tasks.join(', ')}>
+                          {l.tasks.join(', ')}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-red-600 font-bold flex items-center gap-1 mt-2"><XCircle size={12}/> Nenhuma limpeza registada</p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <form onSubmit={handleSubmit} className={`space-y-6 transition-colors duration-300 ${editingId ? 'ring-4 ring-purple-500/20 rounded-xl' : ''}`}>
+        
         <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-6">
+          {/* CABEÇALHO COM BOTÃO DE CANCELAR EDIÇÃO SE NECESSÁRIO */}
+          <div className="flex justify-between items-center mb-4 border-b pb-2">
+            <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
+              <ClipboardCheck className="text-purple-500" /> 
+              {editingId ? 'A Editar Registo Existente' : 'Detalhes do Registo'}
+            </h2>
+            {editingId && (
+              <button type="button" onClick={resetForm} className="text-sm font-bold text-slate-500 hover:text-red-600 flex items-center gap-1 bg-slate-100 px-3 py-1 rounded-lg">
+                <X size={16} /> Cancelar Edição
+              </button>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
             <div><label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-2"><Clock size={16} className="text-purple-500" /> Data e Hora do Registo *</label><input type="datetime-local" className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-purple-500 outline-none" value={datetime} onChange={(e) => setDatetime(e.target.value)} /></div>
             <div>
@@ -167,7 +313,6 @@ export default function CleaningForm() {
         <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-6">
           <h2 className="text-lg font-bold text-slate-800 mb-4 border-b pb-2 flex items-center gap-2"><ClipboardCheck className="text-purple-500" /> O que foi limpo/verificado? *</h2>
           
-          {/* Checkboxes de Tarefas Padrão */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
             {areaTasks[area].map(task => (
               <label key={task} className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${tasks.includes(task) ? 'bg-purple-50 border-purple-300 shadow-sm' : 'bg-white border-slate-200 hover:bg-slate-50'}`}>
@@ -177,7 +322,6 @@ export default function CleaningForm() {
             ))}
           </div>
 
-          {/* NOVO: Caixa de Texto para Tarefas Extras */}
           <div className="pt-4 border-t border-slate-100">
             <label className="block text-sm font-medium text-slate-700 mb-2 flex items-center gap-2">
               <Plus size={16} className="text-purple-500" /> Outras tarefas realizadas (Opcional)
@@ -207,12 +351,18 @@ export default function CleaningForm() {
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-1"><KeyRound size={14} /> PIN *</label>
-              <input type="password" maxLength={4} className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-purple-500 outline-none font-mono tracking-widest" placeholder="••••" value={pin} onChange={(e) => setPin(e.target.value)} />
+              <input type="password" maxLength={4} className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-purple-500 outline-none font-mono tracking-widest text-center" placeholder="••••" value={pin} onChange={(e) => setPin(e.target.value)} />
             </div>
           </div>
           <div className="pt-6 mt-6 border-t border-slate-100 flex justify-end gap-3">
+            {editingId && (
+              <button type="button" onClick={resetForm} className="px-6 py-3 bg-slate-200 text-slate-700 font-bold rounded-lg hover:bg-slate-300 transition-colors">
+                Cancelar
+              </button>
+            )}
             <button type="submit" disabled={isSubmitting || (tasks.length === 0 && customTask.trim().length === 0)} className="px-8 py-3 w-full sm:w-auto bg-purple-600 text-white font-bold rounded-lg hover:bg-purple-700 transition-colors flex items-center justify-center gap-2 disabled:opacity-50 shadow-md">
-              {isSubmitting ? <Loader2 size={20} className="animate-spin" /> : <Save size={20} />} {isSubmitting ? 'A Guardar...' : 'Assinar e Guardar'}
+              {isSubmitting ? <Loader2 size={20} className="animate-spin" /> : <Save size={20} />} 
+              {editingId ? 'Guardar Alterações' : 'Assinar e Guardar'}
             </button>
           </div>
         </div>
