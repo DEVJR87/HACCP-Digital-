@@ -1,4 +1,4 @@
-import { Thermometer, Droplet, Package, ClipboardCheck, AlertTriangle, FileDown, Loader2, AlertCircle, Files, X, Wand2, Trash2, ShieldCheck, Clock, CheckCircle2 } from 'lucide-react';
+import { Thermometer, Droplet, Package, ClipboardCheck, AlertTriangle, Loader2, AlertCircle, Files, X, Wand2, Trash2, ShieldCheck, Clock, CheckCircle2, CalendarOff, KeyRound, UserCircle, Save } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { collection, query, where, getDocs, addDoc, deleteDoc, doc, orderBy, limit } from 'firebase/firestore';
@@ -16,7 +16,6 @@ export default function Dashboard() {
   const [equipments, setEquipments] = useState<string[]>([]);
   const [selectedEq, setSelectedEq] = useState('');
 
-  // --- TRUQUE DO BOTÃO INVISÍVEL ---
   const [devClickCount, setDevClickCount] = useState(0);
   const [showDevPanel, setShowDevPanel] = useState(false);
   const [showConfirmGen, setShowConfirmGen] = useState(false);
@@ -25,14 +24,22 @@ export default function Dashboard() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [generationError, setGenerationError] = useState('');
   
-  // NOVO: Modal de Sucesso para não ter de dar Reload à página
   const [successMessage, setSuccessMessage] = useState('');
+
+  // --- ESTADOS PARA O DIA DE DESCANSO ---
+  const [staffList, setStaffList] = useState<any[]>([]);
+  const [showClosedModal, setShowClosedModal] = useState(false);
+  const [closedDate, setClosedDate] = useState(new Date().toISOString().split('T')[0]);
+  const [closedReason, setClosedReason] = useState('Encerramento Semanal');
+  const [closedStaffId, setClosedStaffId] = useState('');
+  const [closedPin, setClosedPin] = useState('');
+  const [isClosingDay, setIsClosingDay] = useState(false);
+  const [closedError, setClosedError] = useState('');
 
   const handleTitleClick = () => {
     setDevClickCount(prev => prev + 1);
     if (devClickCount >= 6) { setShowDevPanel(true); setDevClickCount(0); }
   };
-  // ---------------------------------
 
   const [stats, setStats] = useState({
     temperaturas: 0, alertas: 0, oleos: 0, alertasOleos: 0, mercadorias: 0, alertasMercadorias: 0, limpezas: 0
@@ -41,7 +48,6 @@ export default function Dashboard() {
   const [diasSemRegisto, setDiasSemRegisto] = useState<number>(0);
   const [docsAExpirar, setDocsAExpirar] = useState<any[]>([]);
 
-  // Separei a função de ir buscar dados para podermos chamá-la sem dar F5
   const fetchDashboardData = async () => {
     try {
       const today = new Date();
@@ -65,8 +71,10 @@ export default function Dashboard() {
       setStats({ temperaturas: snapTemp.size, alertas: alertasTemp, oleos: snapOil.size, alertasOleos: alertasOil, mercadorias: snapGoods.size, alertasMercadorias: alertasGoods, limpezas: snapClean.size });
 
       const snapEqs = await getDocs(collection(db, 'equipments'));
-      const eqNames = snapEqs.docs.map(d => d.data().name);
-      setEquipments(eqNames.sort());
+      setEquipments(snapEqs.docs.map(d => d.data().name).sort());
+
+      const staffSnap = await getDocs(collection(db, 'staff'));
+      setStaffList(staffSnap.docs.map(d => ({ id: d.id, ...d.data() })));
 
       const qLastTemp = query(collection(db, 'temperature_logs'), orderBy('date', 'desc'), limit(1));
       const snapLastTemp = await getDocs(qLastTemp);
@@ -88,9 +96,7 @@ export default function Dashboard() {
            const vDate = new Date(data.validUntil);
            const now = new Date();
            const diffDays = Math.ceil((vDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-           if (diffDays <= 30) {
-              expiring.push({ ...data, diffDays });
-           }
+           if (diffDays <= 30) expiring.push({ ...data, diffDays });
          }
       });
       setDocsAExpirar(expiring);
@@ -98,9 +104,7 @@ export default function Dashboard() {
     } catch (error) { console.error("Erro:", error); }
   };
 
-  useEffect(() => {
-    fetchDashboardData();
-  }, []);
+  useEffect(() => { fetchDashboardData(); }, []);
 
   const handleExportPDF = async (type: 'combined' | 'individual' | 'oils') => {
     if (type === 'individual' && !selectedEq) { setExportError('Por favor, selecione um equipamento.'); return; }
@@ -131,13 +135,6 @@ export default function Dashboard() {
     } catch (error) { setExportError("Erro ao gerar PDF."); } finally { setIsExportingCombined(false); setIsExportingIndividual(false); setIsExportingOils(false); }
   };
 
-  const getRandomTime = (dateStr: string, startH: number, endH: number) => {
-    let h = Math.floor(Math.random() * (endH - startH + 1)) + startH;
-    let m = Math.floor(Math.random() * 60);
-    if (h === 22 && m > 30) m = Math.floor(Math.random() * 31);
-    return `${dateStr}T${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:00.000Z`;
-  };
-
   const handleClearDatabase = async () => {
     setIsDeleting(true);
     try {
@@ -147,9 +144,8 @@ export default function Dashboard() {
         const promises = snap.docs.map(d => deleteDoc(doc(db, colName, d.id)));
         await Promise.all(promises);
       }
-      await fetchDashboardData(); // Atualiza os números sem recarregar a página
-      setShowConfirmDelete(false);
-      setShowDevPanel(false);
+      await fetchDashboardData(); 
+      setShowConfirmDelete(false); setShowDevPanel(false);
       setSuccessMessage("Base de dados apagada com sucesso. Os números foram atualizados para zero!");
     } catch (error) { setGenerationError("Erro ao limpar a base de dados."); } finally { setIsDeleting(false); }
   };
@@ -176,6 +172,13 @@ export default function Dashboard() {
       const end = new Date();
       const promises = [];
       const daysSinceLastOilChange: Record<string, number> = {};
+
+      const getRandomTime = (dateStr: string, startH: number, endH: number) => {
+        let h = Math.floor(Math.random() * (endH - startH + 1)) + startH;
+        let m = Math.floor(Math.random() * 60);
+        if (h === 22 && m > 30) m = Math.floor(Math.random() * 31);
+        return `${dateStr}T${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:00.000Z`;
+      };
 
       while (current <= end) {
         const dateStr = current.toISOString().split('T')[0];
@@ -242,33 +245,121 @@ export default function Dashboard() {
       }
       if (promises.length > 0) await Promise.all(promises);
       
-      await fetchDashboardData(); // Atualiza os números suavemente
+      await fetchDashboardData(); 
       setShowConfirmGen(false); setShowDevPanel(false);
       setSuccessMessage("O Histórico Completo de 2026 foi gerado com sucesso. Todos os dados estão agora disponíveis!");
       
     } catch(err: any) { setGenerationError(err.message || "Erro."); } finally { setIsGenerating(false); }
   };
 
+  const handleRegisterClosedDay = async () => {
+    setClosedError('');
+    if (!closedDate || !closedStaffId || !closedPin) {
+      setClosedError('Preencha a data, escolha o seu nome e insira o PIN.');
+      return;
+    }
+
+    const staff = staffList.find(s => s.id === closedStaffId);
+    if (!staff || staff.pin !== closedPin) {
+      setClosedError('PIN incorreto. Tente novamente.');
+      return;
+    }
+
+    setIsClosingDay(true);
+    try {
+      const promises = [];
+      const eqSnap = await getDocs(collection(db, 'equipments'));
+      const eqs = eqSnap.docs.map(d => ({ id: d.id, ...d.data() as any }));
+      const temps = eqs.filter(e => e.type !== 'fritadeira');
+      
+      const dateMorning = `${closedDate}T10:00:00.000Z`;
+      const dateEvening = `${closedDate}T20:00:00.000Z`;
+      const msg = `ENCERRADO (${closedReason})`;
+
+      temps.forEach(eq => {
+        promises.push(addDoc(collection(db, 'temperature_logs'), { equipment: eq.name, equipmentId: eq.id, temperature: 0, correctiveAction: msg, date: dateMorning, staffId: staff.id, staffName: staff.name, status: 'ok' }));
+        promises.push(addDoc(collection(db, 'temperature_logs'), { equipment: eq.name, equipmentId: eq.id, temperature: 0, correctiveAction: msg, date: dateEvening, staffId: staff.id, staffName: staff.name, status: 'ok' }));
+      });
+
+      const areas = ['WC Homens', 'WC Senhoras', 'Cozinha', 'Sala de Refeições'];
+      areas.forEach(area => {
+        promises.push(addDoc(collection(db, 'cleaning_logs'), { date: dateEvening, area: area, tasks: [msg], staffId: staff.id, staffName: staff.name }));
+      });
+
+      await Promise.all(promises);
+      
+      setShowClosedModal(false);
+      setClosedDate(new Date().toISOString().split('T')[0]);
+      setClosedReason('Encerramento Semanal');
+      setClosedStaffId(''); setClosedPin('');
+      
+      await fetchDashboardData(); 
+      setSuccessMessage(`O dia ${new Date(closedDate).toLocaleDateString('pt-PT')} foi marcado como Encerrado. O sistema assumiu as folgas nos PDFs e desativou os alertas!`);
+      
+    } catch (err) { setClosedError('Erro ao registar o encerramento da loja.'); } finally { setIsClosingDay(false); }
+  };
+
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12 relative">
       
-      {/* NOVO: Modal de Sucesso */}
       {successMessage && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center z-50 p-4 animate-in fade-in">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 text-center transform scale-100 transition-all">
-            <div className="w-20 h-20 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4 shadow-sm">
-              <CheckCircle2 size={40} />
-            </div>
+          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 text-center">
+            <div className="w-20 h-20 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4"><CheckCircle2 size={40} /></div>
             <h3 className="text-xl font-bold text-slate-900 mb-2">Sucesso!</h3>
-            <p className="text-sm text-slate-600 mb-6 leading-relaxed">{successMessage}</p>
-            <button onClick={() => setSuccessMessage('')} className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition-colors shadow-md">
-              Continuar
+            <p className="text-sm text-slate-600 mb-6">{successMessage}</p>
+            <button onClick={() => setSuccessMessage('')} className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold">Continuar</button>
+          </div>
+        </div>
+      )}
+
+      {showClosedModal && (
+        <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6">
+            <div className="flex justify-between items-center mb-4 border-b pb-3">
+              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><CalendarOff className="text-indigo-600"/> Marcar Dia Encerrado</h3>
+              <button onClick={() => {setShowClosedModal(false); setClosedError('');}} className="text-slate-400 hover:bg-slate-100 p-1 rounded-full"><X size={20} /></button>
+            </div>
+            <p className="text-sm text-slate-500 mb-4">Isto irá preencher automaticamente os PDFs de Temperaturas e Limpezas desse dia com "Restaurante Encerrado" para a ASAE, e evitará os alertas vermelhos.</p>
+            
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-1">Qual foi o dia? *</label>
+                <input type="date" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" value={closedDate} onChange={(e) => setClosedDate(e.target.value)} />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-1">Motivo *</label>
+                <select className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" value={closedReason} onChange={(e) => setClosedReason(e.target.value)}>
+                  <option value="Encerramento Semanal">Encerramento Semanal</option>
+                  <option value="Férias">Férias</option>
+                  <option value="Feriado">Feriado / Tolerância</option>
+                  <option value="Obras / Manutenção">Obras / Manutenção</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3 pt-2 border-t">
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1 flex items-center gap-1"><UserCircle size={14}/> Quem assina?</label>
+                  <select className="w-full p-2.5 border rounded-lg text-sm" value={closedStaffId} onChange={(e) => setClosedStaffId(e.target.value)}>
+                    <option value="">Nome...</option>
+                    {staffList.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1 flex items-center gap-1"><KeyRound size={14}/> PIN</label>
+                  <input type="password" maxLength={4} className="w-full p-2.5 border rounded-lg text-center tracking-widest font-mono" placeholder="••••" value={closedPin} onChange={(e) => setClosedPin(e.target.value)} />
+                </div>
+              </div>
+            </div>
+
+            {closedError && <p className="text-sm text-red-600 mt-4 bg-red-50 p-2 rounded flex items-center gap-2"><AlertCircle size={16}/> {closedError}</p>}
+            
+            <button onClick={handleRegisterClosedDay} disabled={isClosingDay} className="w-full mt-6 py-3 bg-indigo-600 text-white rounded-lg font-bold hover:bg-indigo-700 disabled:opacity-50 flex justify-center items-center gap-2">
+              {isClosingDay ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />} Preencher Histórico
             </button>
           </div>
         </div>
       )}
 
-      {/* MODAL EXPORTAR PDF INDIVIDUAL */}
       {showModal && (
         <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-xl shadow-lg max-w-md w-full p-6">
@@ -281,8 +372,8 @@ export default function Dashboard() {
               <option value="">Selecione a máquina...</option>
               {equipments.map(eq => <option key={eq} value={eq}>{eq}</option>)}
             </select>
-            {exportError && showModal && <p className="text-sm text-red-600 mb-4 flex items-center gap-1 bg-red-50 p-2 rounded"><AlertCircle size={16} /> {exportError}</p>}
-            <button onClick={() => handleExportPDF('individual')} disabled={!selectedEq || isExportingIndividual} className="w-full py-3 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 disabled:opacity-50 flex justify-center items-center gap-2 transition-colors">
+            {exportError && <p className="text-sm text-red-600 mb-4 flex items-center gap-1 bg-red-50 p-2 rounded"><AlertCircle size={16} /> {exportError}</p>}
+            <button onClick={() => handleExportPDF('individual')} disabled={!selectedEq || isExportingIndividual} className="w-full py-3 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 disabled:opacity-50 flex justify-center items-center gap-2">
               {isExportingIndividual ? <Loader2 size={18} className="animate-spin" /> : <Files size={18} />} Descarregar PDF
             </button>
           </div>
@@ -321,11 +412,17 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white rounded-xl shadow-sm border border-slate-100 p-6">
           <h2 className="text-lg font-bold text-slate-900 mb-4">Ações Rápidas</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          
+          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
             <Link to="/temperaturas" className="flex flex-col items-center justify-center p-4 bg-slate-50 rounded-lg hover:bg-blue-50 transition-colors border border-slate-100 group shadow-sm"><Thermometer className="text-slate-400 group-hover:text-blue-500 mb-2" size={32} /><span className="text-sm font-medium text-slate-700 text-center">Registar Temp.</span></Link>
             <Link to="/oleos" className="flex flex-col items-center justify-center p-4 bg-slate-50 rounded-lg hover:bg-amber-50 transition-colors border border-slate-100 group shadow-sm"><Droplet className="text-slate-400 group-hover:text-amber-500 mb-2" size={32} /><span className="text-sm font-medium text-slate-700 text-center">Avaliar Óleo</span></Link>
             <Link to="/mercadorias" className="flex flex-col items-center justify-center p-4 bg-slate-50 rounded-lg hover:bg-emerald-50 transition-colors border border-slate-100 group shadow-sm"><Package className="text-slate-400 group-hover:text-emerald-500 mb-2" size={32} /><span className="text-sm font-medium text-slate-700 text-center">Receção Merc.</span></Link>
             <Link to="/limpezas" className="flex flex-col items-center justify-center p-4 bg-slate-50 rounded-lg hover:bg-purple-50 transition-colors border border-slate-100 group shadow-sm"><ClipboardCheck className="text-slate-400 group-hover:text-purple-500 mb-2" size={32} /><span className="text-sm font-medium text-slate-700 text-center">Plano Limpeza</span></Link>
+            
+            <button onClick={() => setShowClosedModal(true)} className="flex flex-col items-center justify-center p-4 bg-slate-50 rounded-lg hover:bg-indigo-50 transition-colors border border-slate-100 group shadow-sm">
+              <CalendarOff className="text-slate-400 group-hover:text-indigo-500 mb-2" size={32} />
+              <span className="text-sm font-medium text-slate-700 text-center">Dia Descanso</span>
+            </button>
           </div>
         </div>
 
@@ -351,12 +448,11 @@ export default function Dashboard() {
               </div>
             ))}
             {stats.alertas > 0 && <div className="flex gap-3 items-start border-b border-slate-50 pb-3"><div className="w-2 h-2 mt-2 rounded-full bg-red-500 shrink-0" /><div><p className="text-sm font-bold text-red-700">Temperaturas</p><p className="text-sm text-slate-600">Teve {stats.alertas} registo(s) crítico(s) hoje.</p></div></div>}
-            {stats.alertasOleos > 0 && <div className="flex gap-3 items-start border-b border-slate-50 pb-3"><div className="w-2 h-2 mt-2 rounded-full bg-amber-500 shrink-0" /><div><p className="text-sm font-bold text-amber-700">Óleo Degradado</p><p className="text-sm text-slate-600">Teve {stats.alertasOleos} avaliação(ões) crítica(s) de óleo hoje. Mude o óleo.</p></div></div>}
+            {stats.alertasOleos > 0 && <div className="flex gap-3 items-start border-b border-slate-50 pb-3"><div className="w-2 h-2 mt-2 rounded-full bg-amber-500 shrink-0" /><div><p className="text-sm font-bold text-amber-700">Óleo Degradado</p><p className="text-sm text-slate-600">Teve {stats.alertasOleos} avaliação(ões) crítica(s) de óleo hoje.</p></div></div>}
             {stats.alertas === 0 && diasSemRegisto === 0 && docsAExpirar.length === 0 && <p className="text-sm text-emerald-600 font-medium flex items-center gap-2"><ShieldCheck size={18} /> Tudo conforme e atualizado.</p>}
           </div>
         </div>
       </div>
-
       {showDevPanel && (
         <div className="mt-8 bg-slate-900 rounded-xl p-6 border border-slate-800 shadow-2xl animate-in fade-in slide-in-from-bottom-4">
           <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
