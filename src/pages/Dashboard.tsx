@@ -26,7 +26,6 @@ export default function Dashboard() {
   
   const [successMessage, setSuccessMessage] = useState('');
 
-  // --- ESTADOS PARA O DIA DE DESCANSO ---
   const [staffList, setStaffList] = useState<any[]>([]);
   const [showClosedModal, setShowClosedModal] = useState(false);
   const [closedDate, setClosedDate] = useState(new Date().toISOString().split('T')[0]);
@@ -50,22 +49,22 @@ export default function Dashboard() {
 
   const fetchDashboardData = async () => {
     try {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
+      const todayStart = new Date();
+      todayStart.setHours(0, 0, 0, 0);
       
-      const qTemp = query(collection(db, 'temperature_logs'), where('date', '>=', today.toISOString()));
+      const qTemp = query(collection(db, 'temperature_logs'), where('date', '>=', todayStart.toISOString()));
       const snapTemp = await getDocs(qTemp);
       let alertasTemp = 0; snapTemp.forEach(d => { if (d.data().status === 'critical') alertasTemp++; });
 
-      const qOil = query(collection(db, 'oil_logs'), where('date', '>=', today.toISOString()));
+      const qOil = query(collection(db, 'oil_logs'), where('date', '>=', todayStart.toISOString()));
       const snapOil = await getDocs(qOil);
       let alertasOil = 0; snapOil.forEach(d => { if (d.data().status === 'critical') alertasOil++; });
 
-      const qGoods = query(collection(db, 'goods_logs'), where('date', '>=', today.toISOString()));
+      const qGoods = query(collection(db, 'goods_logs'), where('date', '>=', todayStart.toISOString()));
       const snapGoods = await getDocs(qGoods);
       let alertasGoods = 0; snapGoods.forEach(d => { if (d.data().logType === 'critical') alertasGoods++; });
 
-      const qClean = query(collection(db, 'cleaning_logs'), where('date', '>=', today.toISOString()));
+      const qClean = query(collection(db, 'cleaning_logs'), where('date', '>=', todayStart.toISOString()));
       const snapClean = await getDocs(qClean);
 
       setStats({ temperaturas: snapTemp.size, alertas: alertasTemp, oleos: snapOil.size, alertasOleos: alertasOil, mercadorias: snapGoods.size, alertasMercadorias: alertasGoods, limpezas: snapClean.size });
@@ -76,17 +75,26 @@ export default function Dashboard() {
       const staffSnap = await getDocs(collection(db, 'staff'));
       setStaffList(staffSnap.docs.map(d => ({ id: d.id, ...d.data() })));
 
+      // --- CORREÇÃO DA MATEMÁTICA DOS DIAS PENDENTES ---
       const qLastTemp = query(collection(db, 'temperature_logs'), orderBy('date', 'desc'), limit(1));
       const snapLastTemp = await getDocs(qLastTemp);
       if (!snapLastTemp.empty) {
-        const lastDate = new Date(snapLastTemp.docs[0].data().date);
-        const now = new Date();
-        const diffTime = Math.abs(now.getTime() - lastDate.getTime());
-        const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-        setDiasSemRegisto(diffDays);
+        const lastDateObj = new Date(snapLastTemp.docs[0].data().date);
+        lastDateObj.setHours(0, 0, 0, 0);
+
+        if (lastDateObj.getTime() < todayStart.getTime()) {
+          // Só calcula se o último registo for antes de hoje
+          const diffTime = todayStart.getTime() - lastDateObj.getTime();
+          const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+          setDiasSemRegisto(diffDays);
+        } else {
+          // Se já tem registos de hoje (ou gerados para o futuro), está tudo OK!
+          setDiasSemRegisto(0);
+        }
       } else {
         setDiasSemRegisto(999);
       }
+      // ---------------------------------------------------
 
       const snapDocs = await getDocs(collection(db, 'external_services'));
       const expiring: any[] = [];
