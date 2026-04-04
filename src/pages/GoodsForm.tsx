@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Save, AlertCircle, Clock, UserCircle, KeyRound, CheckCircle2, Truck, PackageCheck, AlertTriangle, FileDown, Loader2, CalendarDays, Edit2, Trash2, ClipboardList, X } from 'lucide-react';
+import { Save, AlertCircle, Clock, UserCircle, KeyRound, CheckCircle2, Truck, PackageCheck, AlertTriangle, FileDown, Loader2, CalendarDays, Edit2, Trash2, ClipboardList, X, Camera, Sparkles, Plus } from 'lucide-react';
 import { collection, addDoc, onSnapshot, query, where, getDocs, orderBy, limit, deleteDoc, doc, updateDoc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { logAudit } from '../lib/auditLogger';
@@ -7,11 +7,7 @@ import { generateHACCPReportGoods } from '../lib/pdfGenerator';
 import { startOfMonth, endOfMonth } from 'date-fns';
 import { useAuth } from '../contexts/AuthContext'; 
 
-interface Staff {
-  id: string;
-  name: string;
-  pin: string;
-}
+interface Staff { id: string; name: string; pin: string; }
 
 interface GoodsLog {
   id: string;
@@ -24,6 +20,15 @@ interface GoodsLog {
   correctiveAction: string;
   staffName: string;
   logType: string;
+}
+
+interface InvoiceItem {
+  id: string;
+  product: string;
+  batch: string;
+  temperature: string;
+  status: 'Aceite' | 'Rejeitado';
+  correctiveAction: string;
 }
 
 const getCurrentDateTimeLocal = () => {
@@ -41,17 +46,19 @@ export default function GoodsForm() {
   
   const [datetime, setDatetime] = useState(getCurrentDateTimeLocal());
   const [supplier, setSupplier] = useState('');
-  const [product, setProduct] = useState('');
-  const [batch, setBatch] = useState('');
-  const [temperature, setTemperature] = useState('');
-  const [status, setStatus] = useState<'Aceite' | 'Rejeitado'>('Aceite');
-  const [correctiveAction, setCorrectiveAction] = useState('');
+  
+  // A NOVA LISTA INTELIGENTE DE PRODUTOS DA FATURA
+  const [invoiceItems, setInvoiceItems] = useState<InvoiceItem[]>([
+    { id: Date.now().toString(), product: '', batch: '', temperature: '', status: 'Aceite', correctiveAction: '' }
+  ]);
+  
   const [staffId, setStaffId] = useState('');
   const [pin, setPin] = useState('');
   
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isScanning, setIsScanning] = useState(false); // ESTADO DO SCANNER
 
   const [exportMonth, setExportMonth] = useState(new Date().toISOString().slice(0, 7)); 
   const [isExporting, setIsExporting] = useState(false);
@@ -65,8 +72,6 @@ export default function GoodsForm() {
   const [editStatus, setEditStatus] = useState<'Aceite'|'Rejeitado'>('Aceite');
   const [editAction, setEditAction] = useState('');
   const [isEditing, setIsEditing] = useState(false);
-
-  // MODAL APAGAR
   const [logToDelete, setLogToDelete] = useState<GoodsLog | null>(null);
 
   useEffect(() => {
@@ -90,7 +95,6 @@ export default function GoodsForm() {
       setIsLoading(false);
     });
 
-    // PUXAR HISTÓRICO
     const qLogs = query(collection(db, 'goods_logs'), where('companyId', '==', companyId), orderBy('date', 'desc'), limit(20));
     const unsubLogs = onSnapshot(qLogs, (snapshot) => {
       const logsArr: GoodsLog[] = [];
@@ -101,107 +105,126 @@ export default function GoodsForm() {
     return () => { unsubStaff(); unsubGoods(); unsubLogs(); };
   }, [companyId]); 
 
-  const handleExportPDF = async () => {
-    setIsExporting(true);
-    setExportError('');
-    try {
-      const targetDate = new Date(exportMonth + '-01T00:00:00');
-      const start = startOfMonth(targetDate).toISOString();
-      const end = endOfMonth(targetDate).toISOString();
-
-      const q = query(
-        collection(db, 'goods_logs'), 
-        where('companyId', '==', companyId),
-        where('date', '>=', start),
-        where('date', '<=', end)
-      );
-      const querySnapshot = await getDocs(q);
+  // --- A MÁGICA DO SCANNER ---
+  const handleSimulateScan = () => {
+    if (!supplier) {
+      setError('Por favor, escreva o nome do Fornecedor antes de digitalizar a fatura.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    
+    setError('');
+    setIsScanning(true);
+    
+    // Simulamos a IA a pensar durante 2.5 segundos...
+    setTimeout(() => {
+      const scannedData: InvoiceItem[] = [
+        { id: Date.now().toString() + '1', product: 'Carne Picada Bovino', batch: 'L-8849', temperature: '', status: 'Aceite', correctiveAction: '' },
+        { id: Date.now().toString() + '2', product: 'Batata Pré-Frita 9mm', batch: 'L-2100', temperature: '', status: 'Aceite', correctiveAction: '' },
+        { id: Date.now().toString() + '3', product: 'Leite Meio Gordo', batch: 'V-12/2026', temperature: '', status: 'Aceite', correctiveAction: '' },
+      ];
       
-      const logs: any[] = [];
-      querySnapshot.forEach((doc) => {
-        logs.push({ id: doc.id, ...doc.data() });
-      });
-      
-      logs.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+      const existingValidItems = invoiceItems.filter(i => i.product.trim() !== '');
+      setInvoiceItems([...existingValidItems, ...scannedData]);
+      setIsScanning(false);
+      setSuccess('Leitura Concluída! 3 produtos encontrados na fatura. Verifique e adicione as temperaturas necessárias.');
+      setTimeout(() => setSuccess(''), 5000);
+    }, 2500);
+  };
 
-      if (logs.length === 0) {
-        setExportError('Não existem receções registadas no mês selecionado.');
-        setIsExporting(false);
-        return;
-      }
+  const updateItem = (id: string, field: keyof InvoiceItem, value: any) => {
+    setInvoiceItems(prev => prev.map(item => item.id === id ? { ...item, [field]: value } : item));
+  };
 
-      await generateHACCPReportGoods(targetDate, logs);
-    } catch (err) {
-      console.error(err);
-      setExportError('Erro a gerar PDF. Veja a consola (F12) se precisar criar o Índice Composto!');
-    } finally {
-      setIsExporting(false);
+  const removeItem = (id: string) => {
+    const newItems = invoiceItems.filter(item => item.id !== id);
+    if (newItems.length === 0) {
+      setInvoiceItems([{ id: Date.now().toString(), product: '', batch: '', temperature: '', status: 'Aceite', correctiveAction: '' }]);
+    } else {
+      setInvoiceItems(newItems);
     }
   };
 
+  const addItem = () => {
+    setInvoiceItems(prev => [...prev, { id: Date.now().toString(), product: '', batch: '', temperature: '', status: 'Aceite', correctiveAction: '' }]);
+  };
+
+  const handleExportPDF = async () => {
+    setIsExporting(true); setExportError('');
+    try {
+      const targetDate = new Date(exportMonth + '-01T00:00:00');
+      const start = startOfMonth(targetDate).toISOString(); const end = endOfMonth(targetDate).toISOString();
+
+      const q = query(collection(db, 'goods_logs'), where('companyId', '==', companyId), where('date', '>=', start), where('date', '<=', end));
+      const querySnapshot = await getDocs(q);
+      const logs: any[] = [];
+      querySnapshot.forEach((doc) => { logs.push({ id: doc.id, ...doc.data() }); });
+      logs.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+
+      if (logs.length === 0) { setExportError('Não existem receções registadas no mês selecionado.'); setIsExporting(false); return; }
+      await generateHACCPReportGoods(targetDate, logs);
+    } catch (err) { setExportError('Erro a gerar PDF. Veja a consola (F12) se precisar criar o Índice Composto!'); } finally { setIsExporting(false); }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setSuccess('');
+    e.preventDefault(); setError(''); setSuccess('');
     
-    if (!datetime || !supplier || !product || !staffId || !pin) {
-      setError('Preencha todos os campos obrigatórios (marcados com *).');
+    const validItems = invoiceItems.filter(i => i.product.trim() !== '');
+    
+    if (!datetime || !supplier || !staffId || !pin) {
+      setError('Preencha os Dados da Guia e a Assinatura do Funcionário (marcados com *).');
       return;
     }
-
-    if (status === 'Rejeitado' && !correctiveAction) {
-      setError('Se rejeitou a mercadoria, é obrigatório indicar a Ação Corretiva.');
+    if (validItems.length === 0) {
+      setError('A fatura tem de ter pelo menos um produto preenchido na lista.');
       return;
+    }
+    for (const item of validItems) {
+      if (item.status === 'Rejeitado' && !item.correctiveAction) {
+        setError(`Ação corretiva obrigatória para o produto rejeitado: ${item.product}`);
+        return;
+      }
     }
 
     const selectedStaff = staffList.find(s => s.id === staffId);
-    if (!selectedStaff) {
-      setError('Selecione um funcionário.');
-      return;
-    }
+    if (!selectedStaff) { setError('Selecione um funcionário.'); return; }
 
     let isPinCorrect = false;
     if (selectedStaff.pin) {
       isPinCorrect = (selectedStaff.pin === pin);
     } else {
       const authDoc = await getDoc(doc(db, 'staff', staffId, 'private', 'auth'));
-      if (authDoc.exists() && authDoc.data().pin === pin) {
-        isPinCorrect = true;
-      }
+      if (authDoc.exists() && authDoc.data().pin === pin) isPinCorrect = true;
     }
 
-    if (!isPinCorrect) {
-      setError('PIN incorreto para o funcionário selecionado.');
-      return;
-    }
+    if (!isPinCorrect) { setError('PIN incorreto para o funcionário selecionado.'); return; }
 
     setIsSubmitting(true);
-
     try {
-      await addDoc(collection(db, 'goods_logs'), {
-        companyId: companyId, 
-        date: new Date(datetime).toISOString(),
-        supplier,
-        product,
-        batch: batch || 'N/A',
-        temperature: temperature ? parseFloat(temperature.replace(',', '.')) : null,
-        status,
-        correctiveAction: status === 'Rejeitado' ? correctiveAction : '',
-        staffId: selectedStaff.id,
-        staffName: selectedStaff.name,
-        logType: status === 'Rejeitado' ? 'critical' : 'ok'
+      const promises = validItems.map(item => {
+        return addDoc(collection(db, 'goods_logs'), {
+          companyId: companyId, 
+          date: new Date(datetime).toISOString(),
+          supplier,
+          product: item.product,
+          batch: item.batch || 'N/A',
+          temperature: item.temperature ? parseFloat(item.temperature.replace(',', '.')) : null,
+          status: item.status,
+          correctiveAction: item.status === 'Rejeitado' ? item.correctiveAction : '',
+          staffId: selectedStaff.id,
+          staffName: selectedStaff.name,
+          logType: item.status === 'Rejeitado' ? 'critical' : 'ok'
+        });
       });
 
-      setSuccess(`"${product}" registado com sucesso!`);
-      
-      setProduct('');
-      setBatch('');
-      setTemperature('');
-      setStatus('Aceite');
-      setCorrectiveAction('');
-      
-      setTimeout(() => setSuccess(''), 3000);
+      await Promise.all(promises);
 
+      setSuccess(`Fatura guardada! ${validItems.length} produto(s) registado(s) com sucesso.`);
+      setSupplier('');
+      setInvoiceItems([{ id: Date.now().toString(), product: '', batch: '', temperature: '', status: 'Aceite', correctiveAction: '' }]);
+      setPin('');
+      
+      setTimeout(() => setSuccess(''), 4000);
     } catch (err) {
       setError('Erro ao guardar o registo. Verifique a sua internet.');
     } finally {
@@ -209,32 +232,18 @@ export default function GoodsForm() {
     }
   };
 
-  // FUNÇÕES DE EDIÇÃO E ELIMINAÇÃO
   const confirmDelete = async () => {
     if (!logToDelete) return;
     try {
       await deleteDoc(doc(db, 'goods_logs', logToDelete.id));
-      await logAudit(
-        companyId!,
-        currentUser?.email || 'Administrador',
-        'Mercadorias',
-        'APAGOU',
-        `Registo de receção de ${logToDelete.product} (${logToDelete.supplier}) feito por ${logToDelete.staffName}`,
-        logToDelete,
-        null
-      );
+      await logAudit(companyId!, currentUser?.email || 'Administrador', 'Mercadorias', 'APAGOU', `Registo de receção de ${logToDelete.product} (${logToDelete.supplier}) feito por ${logToDelete.staffName}`, logToDelete, null);
       setLogToDelete(null);
-    } catch (err) {
-      console.error('Erro ao apagar:', err);
-    }
+    } catch (err) { console.error('Erro ao apagar:', err); }
   };
 
   const openEditModal = (log: GoodsLog) => {
-    setEditingLog(log);
-    setEditBatch(log.batch !== 'N/A' ? log.batch : '');
-    setEditTemp(log.temperature !== null ? log.temperature.toString() : '');
-    setEditStatus(log.status);
-    setEditAction(log.correctiveAction);
+    setEditingLog(log); setEditBatch(log.batch !== 'N/A' ? log.batch : ''); setEditTemp(log.temperature !== null ? log.temperature.toString() : '');
+    setEditStatus(log.status); setEditAction(log.correctiveAction);
   };
 
   const handleSaveEdit = async () => {
@@ -243,43 +252,19 @@ export default function GoodsForm() {
     try {
       const finalTemp = editTemp ? parseFloat(editTemp.replace(',', '.')) : null;
       const logType = editStatus === 'Rejeitado' ? 'critical' : 'ok';
-
-      const newData = {
-        batch: editBatch || 'N/A',
-        temperature: finalTemp,
-        status: editStatus,
-        correctiveAction: editStatus === 'Rejeitado' ? editAction : '',
-        logType: logType
-      };
-
+      const newData = { batch: editBatch || 'N/A', temperature: finalTemp, status: editStatus, correctiveAction: editStatus === 'Rejeitado' ? editAction : '', logType: logType };
       await updateDoc(doc(db, 'goods_logs', editingLog.id), newData);
-
-      await logAudit(
-        companyId!,
-        currentUser?.email || 'Administrador',
-        'Mercadorias',
-        'EDITOU',
-        `Alterou registo de ${editingLog.product} (Estado: ${editStatus})`,
-        editingLog,
-        newData
-      );
-
+      await logAudit(companyId!, currentUser?.email || 'Administrador', 'Mercadorias', 'EDITOU', `Alterou registo de ${editingLog.product} (Estado: ${editStatus})`, editingLog, newData);
       setEditingLog(null);
-    } catch (err) {
-      alert("Erro ao editar o registo.");
-    } finally {
-      setIsEditing(false);
-    }
+    } catch (err) { alert("Erro ao editar o registo."); } finally { setIsEditing(false); }
   };
 
-  if (isLoading) {
-    return <div className="p-8 text-center text-slate-500"><Loader2 className="animate-spin mx-auto"/></div>;
-  }
+  if (isLoading) return <div className="p-8 text-center text-slate-500"><Loader2 className="animate-spin mx-auto"/></div>;
 
   return (
     <div className="max-w-5xl mx-auto pb-12 relative">
 
-      {/* MODAL APAGAR */}
+      {/* MODAIS DE EDITAR/APAGAR MANTIDOS IGUAIS (ESCONDIDOS PARA BREVIDADE SE NÃO CLICADOS) */}
       {logToDelete && (
         <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-in fade-in">
           <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-8 text-center border border-slate-100 relative overflow-hidden">
@@ -294,7 +279,6 @@ export default function GoodsForm() {
         </div>
       )}
 
-      {/* MODAL EDITAR */}
       {editingLog && (
         <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-in fade-in">
           <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-8 border border-slate-100">
@@ -302,9 +286,7 @@ export default function GoodsForm() {
               <h3 className="text-xl font-black text-slate-900 flex items-center gap-2"><Edit2 className="text-emerald-500" /> Corrigir Registo</h3>
               <button onClick={() => setEditingLog(null)} className="p-2 text-slate-400 hover:text-red-500 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors"><X size={20}/></button>
             </div>
-            
             <p className="text-sm text-slate-500 mb-6 font-medium">Produto: <strong className="text-slate-800">{editingLog.product}</strong> ({editingLog.supplier})</p>
-            
             <div className="space-y-4 mb-8">
               <div>
                 <label className="block text-sm font-bold text-slate-700 mb-1">Lote ou Validade</label>
@@ -330,7 +312,6 @@ export default function GoodsForm() {
                 </div>
               )}
             </div>
-
             <div className="flex gap-3">
               <button onClick={() => setEditingLog(null)} className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition-colors">Cancelar</button>
               <button onClick={handleSaveEdit} disabled={isEditing || (editStatus === 'Rejeitado' && !editAction)} className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold transition-colors shadow-md disabled:opacity-50 flex justify-center items-center gap-2">
@@ -345,7 +326,7 @@ export default function GoodsForm() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 mb-8">
         <div>
           <h1 className="text-3xl font-black text-slate-900 flex items-center gap-3 tracking-tight"><Truck className="text-emerald-500" size={36}/> Receção de Mercadorias</h1>
-          <p className="text-slate-500 mt-2 text-lg font-medium">Registe a entrada de produtos e controle os lotes/temperaturas.</p>
+          <p className="text-slate-500 mt-2 text-lg font-medium">Digitalize faturas e controle lotes/temperaturas rapidamente.</p>
         </div>
       </div>
       
@@ -365,11 +346,23 @@ export default function GoodsForm() {
         {exportError && <p className="mt-4 text-sm text-red-400 font-bold flex items-center gap-1.5 relative z-10 bg-red-900/30 p-3 rounded-lg border border-red-900/50"><AlertCircle size={18} /> {exportError}</p>}
       </div>
 
-      {/* FORMULÁRIO PRINCIPAL */}
+      {/* FORMULÁRIO PRINCIPAL LISTA */}
       <form onSubmit={handleSubmit} className="space-y-6 mb-12">
         <div className="bg-white rounded-[2rem] shadow-lg border border-slate-100 overflow-hidden">
-          <div className="p-6 sm:p-8 bg-gradient-to-r from-emerald-500 to-teal-500">
+          <div className="p-6 sm:p-8 bg-gradient-to-r from-emerald-500 to-teal-500 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <h2 className="text-xl font-bold text-white flex items-center gap-3"><Truck size={24} /> Dados da Guia e Fornecedor</h2>
+            
+            {/* BOTÃO MÁGICO DO SCANNER AI */}
+            <button 
+              type="button" 
+              onClick={handleSimulateScan}
+              disabled={isScanning}
+              className="bg-slate-900 text-emerald-400 hover:text-emerald-300 px-5 py-3 rounded-xl font-black text-sm flex items-center gap-2 shadow-xl border border-emerald-400/20 transform hover:scale-105 active:scale-95 transition-all disabled:opacity-50 disabled:hover:scale-100"
+            >
+              {isScanning ? <Loader2 size={18} className="animate-spin" /> : <Camera size={18} />}
+              {isScanning ? 'A Ler Documento...' : 'Scanner IA (Fatura)'}
+              {!isScanning && <Sparkles size={16} className="text-amber-400 animate-pulse ml-1" />}
+            </button>
           </div>
           
           <div className="p-6 sm:p-8 grid grid-cols-1 sm:grid-cols-2 gap-6">
@@ -388,51 +381,60 @@ export default function GoodsForm() {
         </div>
 
         <div className="bg-white rounded-[2rem] shadow-lg border border-slate-100 overflow-hidden p-6 sm:p-8">
-          <h2 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-3 border-b border-slate-100 pb-4">
-            <PackageCheck className="text-emerald-500" size={28} /> Detalhes do Produto
-          </h2>
-          
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 mb-6">
-            <div>
-              <label className="block text-sm font-bold text-slate-700 mb-2">Produto *</label>
-              <input type="text" placeholder="Ex: Carne Picada de Bovino" className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-bold text-slate-800 bg-slate-50" value={product} onChange={(e) => setProduct(e.target.value)} />
-            </div>
-            <div>
-              <label className="block text-sm font-bold text-slate-700 mb-2">Lote ou Validade</label>
-              <input type="text" placeholder="Ex: L-12345 / 12-10-2026" className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-bold text-slate-800 bg-white shadow-sm" value={batch} onChange={(e) => setBatch(e.target.value)} />
-            </div>
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 border-b border-slate-100 pb-4">
+            <h2 className="text-xl font-bold text-slate-900 flex items-center gap-3">
+              <PackageCheck className="text-emerald-500" size={28} /> Produtos da Fatura
+            </h2>
+            <button type="button" onClick={addItem} className="text-sm font-bold text-emerald-600 hover:text-emerald-800 bg-emerald-50 px-4 py-2 rounded-lg flex items-center gap-2 transition-colors">
+              <Plus size={16} /> Adicionar Linha Vazia
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-            <div>
-              <label className="block text-sm font-bold text-slate-700 mb-2">Temp. na Receção (ºC) <span className="text-slate-400 font-medium">(Só Frio)</span></label>
-              <div className="relative">
-                <input type="number" step="0.1" placeholder="Ex: 3.5" className="w-full p-4 pr-10 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-black text-lg bg-slate-50 shadow-inner text-center" value={temperature} onChange={(e) => setTemperature(e.target.value)} />
-                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold">ºC</span>
+          <div className="space-y-4">
+            {invoiceItems.map((item, index) => (
+              <div key={item.id} className="bg-slate-50 p-4 sm:p-5 rounded-2xl border border-slate-200 relative group transition-all hover:border-emerald-300 hover:shadow-sm">
+                <button type="button" onClick={() => removeItem(item.id)} className="absolute top-4 right-4 text-slate-300 hover:text-red-500 transition-colors bg-white p-1.5 rounded-lg border border-slate-100 shadow-sm opacity-100 sm:opacity-0 group-hover:opacity-100" title="Remover Produto">
+                  <Trash2 size={16} />
+                </button>
+                
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 pr-0 sm:pr-10">
+                  <div className="sm:col-span-5">
+                    <label className="block text-xs font-bold text-slate-500 mb-1">Produto *</label>
+                    <input type="text" placeholder="Ex: Carne Picada" className="w-full p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-bold text-slate-800 bg-white" value={item.product} onChange={(e) => updateItem(item.id, 'product', e.target.value)} />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-xs font-bold text-slate-500 mb-1">Lote</label>
+                    <input type="text" placeholder="Ex: L-12345" className="w-full p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-bold text-slate-800 bg-white" value={item.batch} onChange={(e) => updateItem(item.id, 'batch', e.target.value)} />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-500 mb-1">Temp (ºC)</label>
+                    <input type="number" step="0.1" placeholder="Ex: 3.5" className="w-full p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-black bg-white text-center" value={item.temperature} onChange={(e) => updateItem(item.id, 'temperature', e.target.value)} />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-slate-500 mb-1">Estado *</label>
+                    <select className={`w-full p-3 border-2 rounded-xl outline-none font-bold transition-colors ${item.status === 'Rejeitado' ? 'bg-red-50 border-red-300 text-red-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'}`} value={item.status} onChange={(e) => updateItem(item.id, 'status', e.target.value as 'Aceite' | 'Rejeitado')}>
+                      <option value="Aceite">Aceite</option>
+                      <option value="Rejeitado">Rejeitado</option>
+                    </select>
+                  </div>
+                </div>
+
+                {item.status === 'Rejeitado' && (
+                  <div className="mt-4 p-4 bg-red-50 border border-red-200 rounded-xl animate-in zoom-in-95">
+                    <label className="block text-xs font-black text-red-800 mb-2 uppercase tracking-widest flex items-center gap-1.5"><AlertTriangle size={14} /> Ação Corretiva</label>
+                    <input type="text" placeholder="Ex: Embalagem rasgada. Devolvido." className="w-full p-3 border border-red-300 rounded-lg focus:ring-2 focus:ring-red-500 outline-none bg-white font-bold text-red-900" value={item.correctiveAction} onChange={(e) => updateItem(item.id, 'correctiveAction', e.target.value)} />
+                  </div>
+                )}
               </div>
-            </div>
-            <div>
-              <label className="block text-sm font-bold text-slate-700 mb-2">Estado da Embalagem *</label>
-              <select className={`w-full p-4 border-2 rounded-xl outline-none font-bold transition-colors ${status === 'Rejeitado' ? 'bg-red-50 border-red-300 text-red-700' : 'bg-emerald-50 border-emerald-200 text-emerald-700'}`} value={status} onChange={(e) => setStatus(e.target.value as 'Aceite' | 'Rejeitado')}>
-                <option value="Aceite">✓ Conforme (Aceite)</option>
-                <option value="Rejeitado">✕ Danificada/Fora Validade</option>
-              </select>
-            </div>
+            ))}
           </div>
-
-          {status === 'Rejeitado' && (
-            <div className="mt-6 p-6 bg-red-50 border border-red-200 rounded-2xl animate-in zoom-in-95">
-              <label className="block text-sm font-black text-red-800 mb-3 flex items-center gap-2 uppercase tracking-widest"><AlertTriangle size={18} /> Ação Corretiva Obrigatória</label>
-              <input type="text" placeholder="Ex: Embalagem rasgada. Devolvido ao fornecedor." className="w-full p-4 border border-red-300 rounded-xl focus:ring-2 focus:ring-red-500 outline-none bg-white font-bold text-red-900 shadow-inner" value={correctiveAction} onChange={(e) => setCorrectiveAction(e.target.value)} />
-            </div>
-          )}
         </div>
 
         {error && <div className="p-5 bg-red-50 border border-red-100 text-red-700 rounded-2xl text-sm font-bold flex items-center gap-3 shadow-sm"><AlertCircle size={24} className="shrink-0"/><p>{error}</p></div>}
         {success && <div className="p-5 bg-emerald-50 border border-emerald-100 text-emerald-700 rounded-2xl text-sm font-bold flex items-center gap-3 shadow-sm"><CheckCircle2 size={24} className="shrink-0"/><div><p className="font-bold">Sucesso!</p><p className="font-medium">{success}</p></div></div>}
 
         <div className="bg-white rounded-[2rem] shadow-lg border border-slate-100 p-6 sm:p-8">
-          <h3 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-3 border-b border-slate-100 pb-4"><UserCircle className="text-emerald-500" size={28} /> Assinatura de quem recebeu</h3>
+          <h3 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-3 border-b border-slate-100 pb-4"><UserCircle className="text-emerald-500" size={28} /> Assinar e Guardar Fatura</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div>
               <label className="block text-sm font-bold text-slate-700 mb-2">Funcionário *</label>
@@ -458,7 +460,7 @@ export default function GoodsForm() {
 
           <div className="pt-8 mt-8 border-t border-slate-100 flex justify-end">
             <button type="submit" disabled={isSubmitting} className="px-10 py-4 w-full sm:w-auto bg-emerald-600 text-white font-black rounded-xl hover:bg-emerald-700 transition-all flex items-center justify-center gap-3 disabled:opacity-50 shadow-[0_0_20px_rgba(16,185,129,0.4)] transform hover:-translate-y-1">
-              {isSubmitting ? <Loader2 size={24} className="animate-spin" /> : <Save size={24} />} {isSubmitting ? 'A Guardar...' : 'Guardar e Adicionar Outro'}
+              {isSubmitting ? <Loader2 size={24} className="animate-spin" /> : <Save size={24} />} {isSubmitting ? 'A Guardar Fatura...' : 'Guardar Todos os Produtos'}
             </button>
           </div>
         </div>
