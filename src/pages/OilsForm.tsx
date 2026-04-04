@@ -4,7 +4,7 @@ import { collection, addDoc, onSnapshot, query, where, getDocs } from 'firebase/
 import { db } from '../lib/firebase';
 import { generateHACCPReportOils } from '../lib/pdfGenerator';
 import { startOfMonth, endOfMonth } from 'date-fns';
-import { useAuth } from '../contexts/AuthContext'; // <-- 1. IMPORTAMOS O CÉREBRO AQUI
+import { useAuth } from '../contexts/AuthContext';
 
 interface Equipment { id: string; name: string; type: string; }
 interface Staff { id: string; name: string; pin: string; }
@@ -19,7 +19,7 @@ const getCurrentMonthYYYYMM = () => {
 };
 
 export default function OilsForm() {
-  const { companyId } = useAuth(); // <-- 2. PUXAMOS O CARIMBO DE SEGURANÇA DA EMPRESA
+  const { companyId } = useAuth(); 
 
   const [equipments, setEquipments] = useState<Equipment[]>([]);
   const [staffList, setStaffList] = useState<Staff[]>([]);
@@ -50,7 +50,6 @@ export default function OilsForm() {
       today.setHours(0, 0, 0, 0);
       const todayIso = today.toISOString();
 
-      // TRUQUE ANTI-ERRO: Pedimos ao Firebase SÓ a nossa empresa
       const q = query(collection(db, 'oil_logs'), where('companyId', '==', companyId));
       const snap = await getDocs(q);
       
@@ -58,7 +57,6 @@ export default function OilsForm() {
       snap.forEach(doc => {
         const data = doc.data();
         
-        // E filtramos a data SÓ de hoje na aplicação
         if (data.date >= todayIso) {
           const logDate = new Date(data.date);
           
@@ -80,9 +78,8 @@ export default function OilsForm() {
   };
 
   useEffect(() => {
-    if (!companyId) return; // Aguarda até saber a empresa
+    if (!companyId) return; 
 
-    // 3. FILTRO: Traz SÓ as fritadeiras da sua empresa
     const qEq = query(collection(db, 'equipments'), where('companyId', '==', companyId));
     const unsubEq = onSnapshot(qEq, (snapshot) => {
       const eqList: Equipment[] = [];
@@ -93,7 +90,6 @@ export default function OilsForm() {
       setEquipments(eqList.sort((a, b) => a.name.localeCompare(b.name)));
     });
 
-    // 4. FILTRO: Traz SÓ os funcionários da sua empresa
     const qStaff = query(collection(db, 'staff'), where('companyId', '==', companyId));
     const unsubStaff = onSnapshot(qStaff, (snapshot) => {
       const sList: Staff[] = [];
@@ -112,16 +108,18 @@ export default function OilsForm() {
       const targetDate = new Date(exportMonth + '-01T00:00:00');
       const start = startOfMonth(targetDate).toISOString(); const end = endOfMonth(targetDate).toISOString();
       
-      // FILTRO SEGURO PARA O PDF
-      const q = query(collection(db, 'oil_logs'), where('companyId', '==', companyId));
+      // FILTRO OTIMIZADO PARA PDF: Na Base de Dados
+      const q = query(
+        collection(db, 'oil_logs'), 
+        where('companyId', '==', companyId),
+        where('date', '>=', start),
+        where('date', '<=', end)
+      );
       const querySnapshot = await getDocs(q);
       const logs: any[] = [];
       
       querySnapshot.forEach((doc) => {
-        const data = doc.data();
-        if (data.date >= start && data.date <= end) {
-          logs.push({ id: doc.id, ...data });
-        }
+        logs.push({ id: doc.id, ...doc.data() });
       });
       
       logs.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
@@ -130,7 +128,12 @@ export default function OilsForm() {
         setExportError(`Não existem registos de óleos neste mês.`); setIsExporting(false); return;
       }
       await generateHACCPReportOils(targetDate, logs);
-    } catch (err) { setExportError('Erro ao gerar o PDF.'); } finally { setIsExporting(false); }
+    } catch (err) { 
+      console.error(err);
+      setExportError('Erro a gerar PDF. Veja a consola (F12) se precisar criar o Índice Composto!'); 
+    } finally { 
+      setIsExporting(false); 
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -157,7 +160,6 @@ export default function OilsForm() {
       let status = 'ok';
       if (polarValue > 24 || evaluation === 'Mau') status = 'critical';
 
-      // 5. CARIMBO: Associa o registo à empresa do utilizador
       await addDoc(collection(db, 'oil_logs'), {
         companyId: companyId,
         equipment: eq.name,

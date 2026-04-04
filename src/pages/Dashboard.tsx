@@ -63,34 +63,37 @@ export default function Dashboard() {
   const [docsAExpirar, setDocsAExpirar] = useState<any[]>([]);
 
   const fetchDashboardData = async () => {
+    if (!companyId) return;
     try {
       const todayStart = new Date();
       todayStart.setHours(0, 0, 0, 0);
       
-      const qTemp = query(collection(db, 'temperature_logs'), where('date', '>=', todayStart.toISOString()));
+      const qTemp = query(collection(db, 'temperature_logs'), where('companyId', '==', companyId), where('date', '>=', todayStart.toISOString()));
       const snapTemp = await getDocs(qTemp);
       let alertasTemp = 0; snapTemp.forEach(d => { if (d.data().status === 'critical') alertasTemp++; });
 
-      const qOil = query(collection(db, 'oil_logs'), where('date', '>=', todayStart.toISOString()));
+      const qOil = query(collection(db, 'oil_logs'), where('companyId', '==', companyId), where('date', '>=', todayStart.toISOString()));
       const snapOil = await getDocs(qOil);
       let alertasOil = 0; snapOil.forEach(d => { if (d.data().status === 'critical') alertasOil++; });
 
-      const qGoods = query(collection(db, 'goods_logs'), where('date', '>=', todayStart.toISOString()));
+      const qGoods = query(collection(db, 'goods_logs'), where('companyId', '==', companyId), where('date', '>=', todayStart.toISOString()));
       const snapGoods = await getDocs(qGoods);
       let alertasGoods = 0; snapGoods.forEach(d => { if (d.data().logType === 'critical') alertasGoods++; });
 
-      const qClean = query(collection(db, 'cleaning_logs'), where('date', '>=', todayStart.toISOString()));
+      const qClean = query(collection(db, 'cleaning_logs'), where('companyId', '==', companyId), where('date', '>=', todayStart.toISOString()));
       const snapClean = await getDocs(qClean);
 
       setStats({ temperaturas: snapTemp.size, alertas: alertasTemp, oleos: snapOil.size, alertasOleos: alertasOil, mercadorias: snapGoods.size, alertasMercadorias: alertasGoods, limpezas: snapClean.size });
 
-      const snapEqs = await getDocs(collection(db, 'equipments'));
+      const qEqs = query(collection(db, 'equipments'), where('companyId', '==', companyId));
+      const snapEqs = await getDocs(qEqs);
       setEquipments(snapEqs.docs.map(d => d.data().name).sort());
 
-      const staffSnap = await getDocs(collection(db, 'staff'));
+      const qStaff = query(collection(db, 'staff'), where('companyId', '==', companyId));
+      const staffSnap = await getDocs(qStaff);
       setStaffList(staffSnap.docs.map(d => ({ id: d.id, ...d.data() })));
 
-      const qLastTemp = query(collection(db, 'temperature_logs'), orderBy('date', 'desc'), limit(1));
+      const qLastTemp = query(collection(db, 'temperature_logs'), where('companyId', '==', companyId), orderBy('date', 'desc'), limit(1));
       const snapLastTemp = await getDocs(qLastTemp);
       if (!snapLastTemp.empty) {
         const lastDateObj = new Date(snapLastTemp.docs[0].data().date);
@@ -107,7 +110,8 @@ export default function Dashboard() {
         setDiasSemRegisto(999);
       }
 
-      const snapDocs = await getDocs(collection(db, 'external_services'));
+      const qDocs = query(collection(db, 'external_services'), where('companyId', '==', companyId));
+      const snapDocs = await getDocs(qDocs);
       const expiring: any[] = [];
       snapDocs.forEach(d => {
          const data = d.data();
@@ -120,10 +124,10 @@ export default function Dashboard() {
       });
       setDocsAExpirar(expiring);
 
-    } catch (error) { console.error("Erro:", error); }
+    } catch (error) { console.error("Erro no fetch do Dashboard:", error); }
   };
 
-  useEffect(() => { fetchDashboardData(); }, []);
+  useEffect(() => { fetchDashboardData(); }, [companyId]);
 
   const runAudit = async () => {
     setIsAuditing(true);
@@ -134,7 +138,7 @@ export default function Dashboard() {
       yesterday.setDate(yesterday.getDate() - 1);
       yesterday.setHours(23, 59, 59, 999);
 
-      const q = query(collection(db, 'temperature_logs'), where('date', '>=', yearStart.toISOString()));
+      const q = query(collection(db, 'temperature_logs'), where('companyId', '==', companyId), where('date', '>=', yearStart.toISOString()));
       const snap = await getDocs(q);
       
       const loggedDates = new Set<string>();
@@ -191,9 +195,9 @@ export default function Dashboard() {
       }
 
       setAuditResults(ranges);
-    } catch (err) {
+    } catch (err: any) {
       console.error("Erro na auditoria", err);
-      setAuditResults(["Erro ao auditar a base de dados."]);
+      setAuditResults(["Erro ao auditar a BD. Consulte a Consola (F12) se faltar o Índice."]);
     } finally {
       setIsAuditing(false);
     }
@@ -206,14 +210,14 @@ export default function Dashboard() {
     try {
       const now = new Date(); const start = startOfMonth(now).toISOString(); const end = endOfMonth(now).toISOString();
       if (type === 'oils') {
-        const qOil = query(collection(db, 'oil_logs'), where('date', '>=', start), where('date', '<=', end));
+        const qOil = query(collection(db, 'oil_logs'), where('companyId', '==', companyId), where('date', '>=', start), where('date', '<=', end));
         const snapOil = await getDocs(qOil); const logsOil: any[] = [];
         snapOil.forEach(doc => logsOil.push({ id: doc.id, ...doc.data() }));
         logsOil.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
         if (logsOil.length === 0) { setExportError("Não existem registos."); setIsExportingOils(false); return; }
         await generateHACCPReportOils(now, logsOil);
       } else {
-        const qTemp = query(collection(db, 'temperature_logs'), where('date', '>=', start), where('date', '<=', end));
+        const qTemp = query(collection(db, 'temperature_logs'), where('companyId', '==', companyId), where('date', '>=', start), where('date', '<=', end));
         const snapTemp = await getDocs(qTemp); const logsTemp: any[] = [];
         snapTemp.forEach(doc => logsTemp.push({ id: doc.id, ...doc.data() }));
         logsTemp.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
@@ -225,7 +229,10 @@ export default function Dashboard() {
           await generateHACCPReportSingleEquipment(now, logsTemp, selectedEq); setShowModal(false);
         }
       }
-    } catch (error) { setExportError("Erro ao gerar PDF."); } finally { setIsExportingCombined(false); setIsExportingIndividual(false); setIsExportingOils(false); }
+    } catch (error: any) { 
+      console.error(error);
+      setExportError("Erro ao gerar PDF. Veja a Consola (F12) se for preciso criar o Índice."); 
+    } finally { setIsExportingCombined(false); setIsExportingIndividual(false); setIsExportingOils(false); }
   };
 
   const handleClearDatabase = async () => {
@@ -233,7 +240,8 @@ export default function Dashboard() {
     try {
       const collections = ['temperature_logs', 'oil_logs', 'goods_logs', 'cleaning_logs'];
       for (const colName of collections) {
-        const snap = await getDocs(collection(db, colName));
+        const qCol = query(collection(db, colName), where('companyId', '==', companyId));
+        const snap = await getDocs(qCol);
         const promises = snap.docs.map(d => deleteDoc(doc(db, colName, d.id)));
         await Promise.all(promises);
       }
@@ -254,11 +262,11 @@ export default function Dashboard() {
       
       if (startD > endD) throw new Error("A data de início não pode ser superior à data de fim.");
 
-      const staffSnap = await getDocs(collection(db, 'staff'));
+      const staffSnap = await getDocs(query(collection(db, 'staff'), where('companyId', '==', companyId)));
       const staffList = staffSnap.docs.map(d => ({ id: d.id, ...d.data() }));
       if (staffList.length === 0) throw new Error("Crie pelo menos um funcionário.");
 
-      const eqSnap = await getDocs(collection(db, 'equipments'));
+      const eqSnap = await getDocs(query(collection(db, 'equipments'), where('companyId', '==', companyId)));
       const equipments = eqSnap.docs.map(d => ({ id: d.id, ...d.data() as any }));
       const temps = equipments.filter(e => e.type !== 'fritadeira');
       const fryers = equipments.filter(e => e.type === 'fritadeira');
@@ -290,13 +298,13 @@ export default function Dashboard() {
         const timeTempMorning = getRandomTime(dateStr, 9, 12);
         temps.forEach(eq => {
            let temp = eq.type === 'congelacao' ? +(Math.random() * (-18 - -23) + -23).toFixed(1) : eq.type === 'quente' ? +(Math.random() * (85 - 66) + 66).toFixed(1) : +(Math.random() * (3.8 - 1.5) + 1.5).toFixed(1); 
-           promises.push(addDoc(collection(db, 'temperature_logs'), { equipment: eq.name, equipmentId: eq.id, temperature: temp, correctiveAction: '', date: timeTempMorning, staffId: staffMorning.id, staffName: staffMorning.name, status: 'ok' }));
+           promises.push(addDoc(collection(db, 'temperature_logs'), { companyId, equipment: eq.name, equipmentId: eq.id, temperature: temp, correctiveAction: '', date: timeTempMorning, staffId: staffMorning.id, staffName: staffMorning.name, status: 'ok' }));
         });
 
         const timeTempEvening = getRandomTime(dateStr, 18, 22);
         temps.forEach(eq => {
            let temp = eq.type === 'congelacao' ? +(Math.random() * (-18 - -23) + -23).toFixed(1) : eq.type === 'quente' ? +(Math.random() * (85 - 66) + 66).toFixed(1) : +(Math.random() * (3.8 - 1.5) + 1.5).toFixed(1); 
-           promises.push(addDoc(collection(db, 'temperature_logs'), { equipment: eq.name, equipmentId: eq.id, temperature: temp, correctiveAction: '', date: timeTempEvening, staffId: staffEvening.id, staffName: staffEvening.name, status: 'ok' }));
+           promises.push(addDoc(collection(db, 'temperature_logs'), { companyId, equipment: eq.name, equipmentId: eq.id, temperature: temp, correctiveAction: '', date: timeTempEvening, staffId: staffEvening.id, staffName: staffEvening.name, status: 'ok' }));
         });
 
         const timeOil = getRandomTime(dateStr, 14, 16);
@@ -306,7 +314,7 @@ export default function Dashboard() {
            daysSinceLastOilChange[fry.id]++;
            let evaluation = 'Bom'; let action = 'Nenhuma'; let polar = +(Math.random() * (22 - 12) + 12).toFixed(1); let status = 'ok';
            if (daysSinceLastOilChange[fry.id] >= 4) { evaluation = 'Substituir'; polar = +(Math.random() * (28 - 25) + 25).toFixed(1); action = 'Mudança de Óleo'; status = 'critical'; daysSinceLastOilChange[fry.id] = 0; }
-           promises.push(addDoc(collection(db, 'oil_logs'), { equipment: fry.name, equipmentId: fry.id, evaluation, polarCompounds: polar, action, date: timeOil, staffId: staffOil.id, staffName: staffOil.name, status: status }));
+           promises.push(addDoc(collection(db, 'oil_logs'), { companyId, equipment: fry.name, equipmentId: fry.id, evaluation, polarCompounds: polar, action, date: timeOil, staffId: staffOil.id, staffName: staffOil.name, status: status }));
         });
 
         const dayOfWeek = current.getDay();
@@ -317,14 +325,14 @@ export default function Dashboard() {
            for(let i=0; i<2; i++) {
               const randomProd = productsList[Math.floor(Math.random() * productsList.length)];
               let receiveTemp = randomProd.type === 'frozen' ? +(Math.random() * (-18 - -22) + -22).toFixed(1) : +(Math.random() * (4.0 - 1.0) + 1.0).toFixed(1);
-              promises.push(addDoc(collection(db, 'goods_logs'), { date: timeGoods, supplier: randomSup, product: randomProd.name, batch: `L-${Math.floor(Math.random()*9000)+1000}`, temperature: receiveTemp, status: 'Aceite', correctiveAction: '', staffId: staffMorning.id, staffName: staffMorning.name, logType: 'ok' }));
+              promises.push(addDoc(collection(db, 'goods_logs'), { companyId, date: timeGoods, supplier: randomSup, product: randomProd.name, batch: `L-${Math.floor(Math.random()*9000)+1000}`, temperature: receiveTemp, status: 'Aceite', correctiveAction: '', staffId: staffMorning.id, staffName: staffMorning.name, logType: 'ok' }));
            }
         }
 
         const areasServico = [{ name: 'Cozinha', tasks: ['Pavimentos (Diário)', 'Mesas de Trabalho (Diário)'] }, { name: 'Sala de Refeições', tasks: ['Pavimentos'] }];
         areasServico.forEach(area => {
            const timeClean = getRandomTime(dateStr, 20, 22);
-           promises.push(addDoc(collection(db, 'cleaning_logs'), { date: timeClean, area: area.name, tasks: area.tasks, staffId: staffEvening.id, staffName: staffEvening.name }));
+           promises.push(addDoc(collection(db, 'cleaning_logs'), { companyId, date: timeClean, area: area.name, tasks: area.tasks, staffId: staffEvening.id, staffName: staffEvening.name }));
         });
 
         const areasWC = [
@@ -333,12 +341,12 @@ export default function Dashboard() {
         ];
         areasWC.forEach(area => {
            const timeCleanTarde = getRandomTime(dateStr, 15, 16);
-           promises.push(addDoc(collection(db, 'cleaning_logs'), { date: timeCleanTarde, area: area.name, tasks: area.tasks, staffId: staffMorning.id, staffName: staffMorning.name }));
+           promises.push(addDoc(collection(db, 'cleaning_logs'), { companyId, date: timeCleanTarde, area: area.name, tasks: area.tasks, staffId: staffMorning.id, staffName: staffMorning.name }));
            
            const hNoite = Math.random() > 0.5 ? 21 : 22;
            const mNoite = hNoite === 21 ? Math.floor(Math.random() * 30 + 30) : Math.floor(Math.random() * 31);
            const timeCleanNoite = `${dateStr}T${String(hNoite).padStart(2,'0')}:${String(mNoite).padStart(2,'0')}:00.000Z`;
-           promises.push(addDoc(collection(db, 'cleaning_logs'), { date: timeCleanNoite, area: area.name, tasks: area.tasks, staffId: staffEvening.id, staffName: staffEvening.name }));
+           promises.push(addDoc(collection(db, 'cleaning_logs'), { companyId, date: timeCleanNoite, area: area.name, tasks: area.tasks, staffId: staffEvening.id, staffName: staffEvening.name }));
         });
 
         if (promises.length > 300) { await Promise.all(promises); promises.length = 0; }
@@ -370,7 +378,7 @@ export default function Dashboard() {
     setIsClosingDay(true);
     try {
       const promises = [];
-      const eqSnap = await getDocs(collection(db, 'equipments'));
+      const eqSnap = await getDocs(query(collection(db, 'equipments'), where('companyId', '==', companyId)));
       const eqs = eqSnap.docs.map(d => ({ id: d.id, ...d.data() as any }));
       const temps = eqs.filter(e => e.type !== 'fritadeira');
       
@@ -379,13 +387,13 @@ export default function Dashboard() {
       const msg = `ENCERRADO (${closedReason})`;
 
       temps.forEach(eq => {
-        promises.push(addDoc(collection(db, 'temperature_logs'), { equipment: eq.name, equipmentId: eq.id, temperature: 0, correctiveAction: msg, date: dateMorning, staffId: staff.id, staffName: staff.name, status: 'ok' }));
-        promises.push(addDoc(collection(db, 'temperature_logs'), { equipment: eq.name, equipmentId: eq.id, temperature: 0, correctiveAction: msg, date: dateEvening, staffId: staff.id, staffName: staff.name, status: 'ok' }));
+        promises.push(addDoc(collection(db, 'temperature_logs'), { companyId, equipment: eq.name, equipmentId: eq.id, temperature: 0, correctiveAction: msg, date: dateMorning, staffId: staff.id, staffName: staff.name, status: 'ok' }));
+        promises.push(addDoc(collection(db, 'temperature_logs'), { companyId, equipment: eq.name, equipmentId: eq.id, temperature: 0, correctiveAction: msg, date: dateEvening, staffId: staff.id, staffName: staff.name, status: 'ok' }));
       });
 
       const areas = ['WC Homens', 'WC Senhoras', 'Cozinha', 'Sala de Refeições'];
       areas.forEach(area => {
-        promises.push(addDoc(collection(db, 'cleaning_logs'), { date: dateEvening, area: area, tasks: [msg], staffId: staff.id, staffName: staff.name }));
+        promises.push(addDoc(collection(db, 'cleaning_logs'), { companyId, date: dateEvening, area: area, tasks: [msg], staffId: staff.id, staffName: staff.name }));
       });
 
       await Promise.all(promises);
@@ -401,41 +409,11 @@ export default function Dashboard() {
     } catch (err) { setClosedError('Erro ao registar o encerramento da loja.'); } finally { setIsClosingDay(false); }
   };
 
-  const handlePrepareForSaaS = async () => {
-    if(!window.confirm("Atenção: Este processo vai carimbar todos os dados atuais com o seu ID mestre para proteger a sua conta. Deseja avançar?")) return;
-    
-    setIsGenerating(true);
-    setGenerationError('');
-    try {
-      const collectionsToMigrate = ['temperature_logs', 'oil_logs', 'goods_logs', 'cleaning_logs', 'equipments', 'staff', 'external_services', 'technical_sheets'];
-      let updatedCount = 0;
-
-      for (const colName of collectionsToMigrate) {
-        const snap = await getDocs(collection(db, colName));
-        const promises = snap.docs.map(d => {
-          const data = d.data();
-          if (!data.companyId) {
-            updatedCount++;
-            return updateDoc(doc(db, colName, d.id), { companyId: 'master_junior' });
-          }
-          return Promise.resolve();
-        });
-        await Promise.all(promises);
-      }
-      
-      setSuccessMessage(`Fase 1 Concluída! Base de dados preparada para o formato SaaS. ${updatedCount} registos foram protegidos e associados à sua conta Mestre.`);
-    } catch(err: any) {
-      setGenerationError("Erro ao preparar base de dados: " + err.message);
-    } finally {
-      setIsGenerating(false);
-    }
-  };
-
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12 relative">
       
-      {/* O BANNER DE 7 DIAS GRÁTIS */}
-      {trialDaysLeft !== null && companyId !== 'master_junior' && (
+      {/* O BANNER DE 7 DIAS GRÁTIS SÓ APARECE NA RETA FINAL */}
+      {trialDaysLeft !== null && trialDaysLeft <= 7 && companyId !== 'master_junior' && (
         <div className="bg-gradient-to-r from-blue-600 to-indigo-700 rounded-xl shadow-lg p-5 mb-2 flex flex-col sm:flex-row items-center justify-between gap-4 border border-blue-500 animate-in fade-in slide-in-from-top-4">
           <div className="flex items-center gap-3">
             <div className="bg-white/20 p-2 rounded-lg text-white">
@@ -713,11 +691,6 @@ export default function Dashboard() {
                 <button onClick={runAudit} disabled={isAuditing} className="bg-slate-800 hover:bg-slate-700 text-emerald-400 px-4 py-2.5 rounded-lg font-bold flex items-center gap-2 text-sm transition-colors border border-slate-700">
                   {isAuditing ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
                   Auditar Falhas (Este Ano)
-                </button>
-
-                <button onClick={handlePrepareForSaaS} disabled={isGenerating} className="bg-slate-800 hover:bg-slate-700 text-indigo-400 px-4 py-2.5 rounded-lg font-bold flex items-center gap-2 text-sm transition-colors border border-slate-700 shadow-[0_0_15px_rgba(79,70,229,0.3)]">
-                  {isGenerating ? <Loader2 size={16} className="animate-spin" /> : <Database size={16} />}
-                  Preparar App para SaaS (Proteger Dados)
                 </button>
               </div>
 

@@ -11,6 +11,7 @@ import ExternalServicesForm from './pages/ExternalServicesForm';
 import TechnicalSheets from './pages/TechnicalSheets';
 import Staff from './pages/Staff';
 import AdminDashboard from './pages/AdminDashboard'; // <-- NOVO: O seu Painel de Comando
+import Settings from './pages/Settings'; // <-- NOVO: A sua Página de Configurações Premium
 
 // Componente de Segurança: Garante que ninguém acede à App sem Login
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
@@ -38,6 +39,7 @@ export default function App() {
             <Route path="pragas" element={<ExternalServicesForm />} />
             <Route path="fichas" element={<TechnicalSheets />} />
             <Route path="equipa" element={<Staff />} />
+            <Route path="configuracoes" element={<Settings />} />
             
             {/* NOVO: A Rota Secreta do CEO */}
             <Route path="admin" element={<AdminDashboard />} />

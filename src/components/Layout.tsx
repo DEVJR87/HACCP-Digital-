@@ -1,5 +1,5 @@
 import { Outlet, Link, useLocation } from 'react-router-dom';
-import { Thermometer, Droplet, Package, ClipboardCheck, ShieldCheck, LayoutDashboard, Menu, Users, LogOut, FileSignature, CheckCircle2, Crown, Loader2, CreditCard } from 'lucide-react';
+import { Thermometer, Droplet, Package, ClipboardCheck, ShieldCheck, LayoutDashboard, Menu, Users, LogOut, FileSignature, CheckCircle2, Crown, Loader2, CreditCard, Settings } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { cn } from '../lib/utils';
 import { useAuth } from '../contexts/AuthContext';
@@ -41,7 +41,14 @@ export default function Layout() {
     { name: 'Docs Externos', href: '/pragas', icon: ShieldCheck },
     { name: 'Fichas Técnicas', href: '/fichas', icon: FileSignature },
     { name: 'Equipa (PINs)', href: '/equipa', icon: Users },
+    { name: 'Configurações', href: '/configuracoes', icon: Settings },
   ];
+
+  // Adiciona o Botão de Painel Admin no Menu APENAS se for o CEO (master_junior)
+  const navItems = [...navigation];
+  if (companyId === 'master_junior') {
+    navItems.push({ name: 'Painel Admin', href: '/admin', icon: Crown });
+  }
 
   let isLocked = false;
   if (companyId !== 'master_junior') {
@@ -146,7 +153,7 @@ export default function Layout() {
           HACCP Digital
         </div>
         <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
-          {navigation.map((item) => {
+          {navItems.map((item) => {
             const isActive = location.pathname === item.href;
             return (
               <Link
@@ -190,7 +197,7 @@ export default function Layout() {
 
         {isMobileMenuOpen && (
           <nav className="md:hidden bg-slate-800 text-white p-2 space-y-1 shrink-0">
-            {navigation.map((item) => (
+            {navItems.map((item) => (
               <Link
                 key={item.name}
                 to={item.href}

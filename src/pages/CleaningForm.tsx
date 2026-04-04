@@ -56,21 +56,18 @@ export default function CleaningForm() {
   const fetchTodayStatus = async () => {
     if (!companyId) return;
     try {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const todayIso = today.toISOString();
+      const todayStr = new Date().toLocaleDateString('pt-PT');
       
-      // TRUQUE ANTI-ERRO: Filtramos só a empresa no Firebase
       const q = query(collection(db, 'cleaning_logs'), where('companyId', '==', companyId));
       const snap = await getDocs(q);
       
       const logsByArea: Record<string, any[]> = {};
       snap.forEach(doc => {
         const data = doc.data();
+        const logDate = new Date(data.date);
+        const logDateStr = logDate.toLocaleDateString('pt-PT');
         
-        // E filtramos a data SÓ hoje aqui no código
-        if (data.date >= todayIso) {
-          const logDate = new Date(data.date);
+        if (logDateStr === todayStr) {
           const timeStr = logDate.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
           
           if (!logsByArea[data.area]) logsByArea[data.area] = [];
@@ -118,21 +115,21 @@ export default function CleaningForm() {
       const start = startOfMonth(targetDate).toISOString(); 
       const end = endOfMonth(targetDate).toISOString();
       
-      // TRUQUE ANTI-ERRO NO PDF: Filtramos na DB por empresa, e na App por datas
-      const q = query(collection(db, 'cleaning_logs'), where('companyId', '==', companyId));
+      // FILTRO OTIMIZADO PARA PDF: Na Base de Dados
+      const q = query(
+        collection(db, 'cleaning_logs'), 
+        where('companyId', '==', companyId),
+        where('date', '>=', start),
+        where('date', '<=', end)
+      );
       
       const querySnapshot = await getDocs(q);
       const logs: any[] = [];
       
       querySnapshot.forEach((doc) => {
         const data = doc.data();
-        // Filtro de Data Local
-        if (data.date >= start && data.date <= end) {
-          if (exportGroup === 'Todas as Áreas (Completo)') {
-            logs.push({ id: doc.id, ...data });
-          } else if (data.area === exportGroup) {
-            logs.push({ id: doc.id, ...data });
-          }
+        if (exportGroup === 'Todas as Áreas (Completo)' || data.area === exportGroup) {
+          logs.push({ id: doc.id, ...data });
         }
       });
 
@@ -144,7 +141,7 @@ export default function CleaningForm() {
       await generateHACCPReportCleaning(targetDate, logs, exportGroup);
     } catch (err) { 
       console.error(err);
-      setExportError('Erro ao gerar o PDF. Verifique a ligação.'); 
+      setExportError('Erro a gerar PDF. Veja a consola (F12) se precisar criar o Índice Composto!'); 
     } finally { 
       setIsExporting(false); 
     }
@@ -350,7 +347,7 @@ export default function CleaningForm() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-            <div><label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-2"><Clock size={16} className="text-purple-500" /> Data e Hora do Registo *</label><input type="datetime-local" className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-purple-500 outline-none" value={datetime} onChange={(e) => setDatetime(e.target.value)} /></div>
+            <div><label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-2"><Clock size={16} className="text-purple-500" /> Data e Hora do Registo *</label><input type="datetime-local" className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-purple-500 outline-none font-bold text-slate-700 bg-slate-50" value={datetime} onChange={(e) => setDatetime(e.target.value)} /></div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Área a Limpar *</label>
               <select className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-purple-500 outline-none font-bold text-slate-700 bg-slate-50" value={area} onChange={(e) => handleAreaChange(e.target.value)}>

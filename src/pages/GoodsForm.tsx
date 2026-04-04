@@ -4,7 +4,7 @@ import { collection, addDoc, onSnapshot, query, where, getDocs } from 'firebase/
 import { db } from '../lib/firebase';
 import { generateHACCPReportGoods } from '../lib/pdfGenerator';
 import { startOfMonth, endOfMonth } from 'date-fns';
-import { useAuth } from '../contexts/AuthContext'; // <-- 1. IMPORTAMOS O CÉREBRO AQUI
+import { useAuth } from '../contexts/AuthContext'; 
 
 interface Staff {
   id: string;
@@ -19,13 +19,12 @@ const getCurrentDateTimeLocal = () => {
 };
 
 export default function GoodsForm() {
-  const { companyId } = useAuth(); // <-- 2. PUXAMOS O CARIMBO DE SEGURANÇA DA EMPRESA
+  const { companyId } = useAuth(); 
 
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [uniqueSuppliers, setUniqueSuppliers] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   
-  // Estados do Formulário
   const [datetime, setDatetime] = useState(getCurrentDateTimeLocal());
   const [supplier, setSupplier] = useState('');
   const [product, setProduct] = useState('');
@@ -40,15 +39,13 @@ export default function GoodsForm() {
   const [success, setSuccess] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Estados para Exportação de PDF
   const [exportMonth, setExportMonth] = useState(new Date().toISOString().slice(0, 7)); 
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState('');
 
   useEffect(() => {
-    if (!companyId) return; // Se não tem carimbo, aguarda.
+    if (!companyId) return; 
 
-    // 3. FILTRO: Traz SÓ os funcionários da sua empresa!
     const qStaff = query(collection(db, 'staff'), where('companyId', '==', companyId));
     const unsubStaff = onSnapshot(qStaff, (snapshot) => {
       const sList: Staff[] = [];
@@ -56,7 +53,6 @@ export default function GoodsForm() {
       setStaffList(sList);
     });
 
-    // 4. FILTRO: Traz SÓ os fornecedores usados por si no passado
     const qGoods = query(collection(db, 'goods_logs'), where('companyId', '==', companyId));
     const unsubGoods = onSnapshot(qGoods, (snapshot) => {
       const suppliers = new Set<string>();
@@ -69,7 +65,7 @@ export default function GoodsForm() {
     });
 
     return () => { unsubStaff(); unsubGoods(); };
-  }, [companyId]); // Atualiza se a conta mudar
+  }, [companyId]); 
 
   const handleExportPDF = async () => {
     setIsExporting(true);
@@ -79,17 +75,18 @@ export default function GoodsForm() {
       const start = startOfMonth(targetDate).toISOString();
       const end = endOfMonth(targetDate).toISOString();
 
-      // TRUQUE ANTI-ERRO: Filtramos por empresa na Base de Dados e por Data na nossa Aplicação
-      const q = query(collection(db, 'goods_logs'), where('companyId', '==', companyId));
+      // FILTRO OTIMIZADO PARA PDF: Na Base de Dados
+      const q = query(
+        collection(db, 'goods_logs'), 
+        where('companyId', '==', companyId),
+        where('date', '>=', start),
+        where('date', '<=', end)
+      );
       const querySnapshot = await getDocs(q);
       
       const logs: any[] = [];
       querySnapshot.forEach((doc) => {
-        const data = doc.data();
-        // Filtro de data feito de forma inteligente para evitar erros de INDEX no Firebase
-        if (data.date >= start && data.date <= end) {
-          logs.push({ id: doc.id, ...data });
-        }
+        logs.push({ id: doc.id, ...doc.data() });
       });
       
       logs.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
@@ -102,7 +99,8 @@ export default function GoodsForm() {
 
       await generateHACCPReportGoods(targetDate, logs);
     } catch (err) {
-      setExportError('Erro ao gerar o PDF. Tente novamente.');
+      console.error(err);
+      setExportError('Erro a gerar PDF. Veja a consola (F12) se precisar criar o Índice Composto!');
     } finally {
       setIsExporting(false);
     }
@@ -132,7 +130,6 @@ export default function GoodsForm() {
     setIsSubmitting(true);
 
     try {
-      // 5. CARIMBO: O novo registo de mercadoria recebe o selo da sua empresa
       await addDoc(collection(db, 'goods_logs'), {
         companyId: companyId, 
         date: new Date(datetime).toISOString(),

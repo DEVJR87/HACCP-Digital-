@@ -1,10 +1,10 @@
 import { useState, useEffect } from 'react';
-import { Save, AlertCircle, Thermometer, CheckCircle2, XCircle, Sun, Moon, UserCircle, KeyRound, Loader2, FileDown, CalendarDays, Settings, Plus, Trash2, X } from 'lucide-react';
+import { Save, AlertCircle, Thermometer, CheckCircle2, XCircle, Sun, Moon, UserCircle, KeyRound, Loader2, FileDown, CalendarDays, Settings, Plus, Trash2, X, Clock } from 'lucide-react';
 import { collection, addDoc, onSnapshot, query, where, getDocs, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { generateHACCPReportCombined, generateHACCPReportSingleEquipment } from '../lib/pdfGenerator';
 import { startOfMonth, endOfMonth } from 'date-fns';
-import { useAuth } from '../contexts/AuthContext'; // <-- 1. IMPORTAMOS O CÉREBRO
+import { useAuth } from '../contexts/AuthContext';
 
 interface Equipment {
   id: string;
@@ -28,14 +28,22 @@ const getCurrentMonthYYYYMM = () => {
   const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 };
 
+const getCurrentDateTimeLocal = () => {
+  const now = new Date(); const offset = now.getTimezoneOffset() * 60000;
+  return new Date(now.getTime() - offset).toISOString().slice(0, 16);
+};
+
 export default function TemperatureForm() {
-  const { companyId } = useAuth(); // <-- 2. PUXAMOS O CARIMBO DA EMPRESA
+  const { companyId } = useAuth(); 
 
   const [equipments, setEquipments] = useState<Equipment[]>([]);
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [temperatures, setTemperatures] = useState<Record<string, string>>({});
+  
+  const [datetime, setDatetime] = useState(getCurrentDateTimeLocal());
   const [staffId, setStaffId] = useState('');
   const [pin, setPin] = useState('');
+  
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -61,11 +69,8 @@ export default function TemperatureForm() {
   const fetchTodayStatus = async () => {
     if (!companyId) return;
     try {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const todayIso = today.toISOString();
+      const todayStr = new Date().toLocaleDateString('pt-PT');
       
-      // FILTRO SEGURO: Pede as temperaturas só desta empresa
       const q = query(collection(db, 'temperature_logs'), where('companyId', '==', companyId));
       const snap = await getDocs(q);
       
@@ -74,10 +79,10 @@ export default function TemperatureForm() {
 
       snap.forEach(doc => {
         const data = doc.data();
+        const logDate = new Date(data.date);
+        const logDateStr = logDate.toLocaleDateString('pt-PT');
         
-        // Filtro de Data Local
-        if (data.date >= todayIso) {
-          const logDate = new Date(data.date);
+        if (logDateStr === todayStr) {
           const timeStr = logDate.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
           
           if (logDate.getHours() < 15) {
@@ -98,7 +103,6 @@ export default function TemperatureForm() {
   useEffect(() => {
     if (!companyId) return;
 
-    // FILTRO: Traz SÓ os equipamentos da sua empresa
     const qEq = query(collection(db, 'equipments'), where('companyId', '==', companyId));
     const unsubEq = onSnapshot(qEq, (snapshot) => {
       const eqList: Equipment[] = [];
@@ -109,7 +113,6 @@ export default function TemperatureForm() {
       setEquipments(eqList.sort((a, b) => a.name.localeCompare(b.name)));
     });
 
-    // FILTRO: Traz SÓ os funcionários da sua empresa
     const qStaff = query(collection(db, 'staff'), where('companyId', '==', companyId));
     const unsubStaff = onSnapshot(qStaff, (snapshot) => {
       const sList: Staff[] = [];
@@ -134,7 +137,6 @@ export default function TemperatureForm() {
     }
   };
 
-  // --- FUNÇÕES DE GESTÃO DE EQUIPAMENTOS ---
   const handleAddEquipment = async (e: React.FormEvent) => {
     e.preventDefault();
     setEqError('');
@@ -144,7 +146,6 @@ export default function TemperatureForm() {
     }
     setIsManagingEq(true);
     try {
-      // CARIMBO: Máquina nova pertence a esta empresa
       await addDoc(collection(db, 'equipments'), {
         companyId: companyId,
         name: newEqName.trim(),
@@ -167,7 +168,6 @@ export default function TemperatureForm() {
       }
     }
   };
-  // -----------------------------------------
 
   const handleExportPDF = async () => {
     setIsExporting(true); setExportError('');
@@ -176,17 +176,19 @@ export default function TemperatureForm() {
       const start = startOfMonth(targetDate).toISOString(); 
       const end = endOfMonth(targetDate).toISOString();
       
-      // FILTRO PDF: Pede as temps da empresa
-      const q = query(collection(db, 'temperature_logs'), where('companyId', '==', companyId));
+      // OTIMIZAÇÃO: Filtro por Empresa E Datas diretamente na BD
+      const q = query(
+        collection(db, 'temperature_logs'), 
+        where('companyId', '==', companyId),
+        where('date', '>=', start),
+        where('date', '<=', end)
+      );
+      
       const querySnapshot = await getDocs(q);
       const logs: any[] = [];
       
       querySnapshot.forEach((doc) => {
-        const data = doc.data();
-        // Filtro Local
-        if (data.date >= start && data.date <= end) {
-          logs.push({ id: doc.id, ...data });
-        }
+        logs.push({ id: doc.id, ...doc.data() });
       });
       
       logs.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
@@ -204,7 +206,12 @@ export default function TemperatureForm() {
         }
         await generateHACCPReportSingleEquipment(targetDate, logs, exportGroup);
       }
-    } catch (err) { setExportError('Erro ao gerar o PDF. Verifique a ligação.'); } finally { setIsExporting(false); }
+    } catch (err: any) { 
+      console.error(err);
+      setExportError('Erro a gerar PDF. Veja a consola (F12) se precisar criar o Índice Composto!'); 
+    } finally { 
+      setIsExporting(false); 
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -214,8 +221,8 @@ export default function TemperatureForm() {
     if (Object.keys(temperatures).length === 0) {
       setError('Preencha pelo menos uma temperatura.'); return;
     }
-    if (!staffId || !pin) {
-      setError('Por favor, selecione o seu nome e insira o PIN.'); return;
+    if (!datetime || !staffId || !pin) {
+      setError('Por favor, selecione a data/hora, o seu nome e insira o PIN.'); return;
     }
 
     const selectedStaff = staffList.find(s => s.id === staffId);
@@ -225,7 +232,7 @@ export default function TemperatureForm() {
 
     setIsSubmitting(true);
     try {
-      const dateIso = new Date().toISOString();
+      const dateIso = new Date(datetime).toISOString();
       const promises = Object.entries(temperatures).map(([eqId, tempStr]) => {
         const eq = equipments.find(e => e.id === eqId);
         if (!eq || tempStr.trim() === '') return Promise.resolve();
@@ -237,7 +244,6 @@ export default function TemperatureForm() {
         else if (eq.type === 'refrigeracao' && temp > 8) status = 'critical';
         else if (eq.type === 'quente' && temp < 60) status = 'critical';
 
-        // CARIMBO: O registo recebe a marca da empresa
         return addDoc(collection(db, 'temperature_logs'), {
           companyId: companyId,
           equipment: eq.name,
@@ -253,7 +259,9 @@ export default function TemperatureForm() {
 
       await Promise.all(promises);
       setSuccess('Temperaturas registadas com sucesso!');
-      setTemperatures({}); setPin('');
+      setTemperatures({}); 
+      setPin('');
+      setDatetime(getCurrentDateTimeLocal());
       
       await fetchTodayStatus();
       setTimeout(() => setSuccess(''), 3000);
@@ -418,8 +426,12 @@ export default function TemperatureForm() {
         {success && <div className="p-4 bg-emerald-50 text-emerald-700 rounded-lg text-sm font-bold flex items-center gap-2"><CheckCircle2 size={20}/>{success}</div>}
 
         <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-6">
-          <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2"><UserCircle className="text-blue-600" /> Assinatura Eletrónica</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2"><UserCircle className="text-blue-600" /> Detalhes e Assinatura</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-1"><Clock size={14} className="text-blue-600"/> Data e Hora *</label>
+              <input type="datetime-local" className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none font-bold text-slate-700 bg-slate-50" value={datetime} onChange={(e) => setDatetime(e.target.value)} />
+            </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Quem fez a verificação? *</label>
               <select className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" value={staffId} onChange={(e) => setStaffId(e.target.value)}>
