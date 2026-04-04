@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Save, AlertCircle, Clock, UserCircle, KeyRound, CheckCircle2, Droplet, Loader2, CalendarDays, FileDown, XCircle } from 'lucide-react';
-import { collection, addDoc, onSnapshot, query, where, getDocs } from 'firebase/firestore';
+import { Save, AlertCircle, Clock, UserCircle, KeyRound, CheckCircle2, Droplet, Loader2, CalendarDays, FileDown, XCircle, Edit2, Trash2, ClipboardList, X } from 'lucide-react';
+import { collection, addDoc, onSnapshot, query, where, getDocs, deleteDoc, doc, orderBy, limit, updateDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { generateHACCPReportOils } from '../lib/pdfGenerator';
 import { startOfMonth, endOfMonth } from 'date-fns';
@@ -8,6 +8,18 @@ import { useAuth } from '../contexts/AuthContext';
 
 interface Equipment { id: string; name: string; type: string; }
 interface Staff { id: string; name: string; pin: string; }
+
+interface OilLog {
+  id: string;
+  equipment: string;
+  equipmentId: string;
+  evaluation: string;
+  polarCompounds: number;
+  action: string;
+  date: string;
+  staffName: string;
+  status: string;
+}
 
 const getCurrentDateTimeLocal = () => {
   const now = new Date(); const offset = now.getTimezoneOffset() * 60000;
@@ -42,6 +54,17 @@ export default function OilsForm() {
   const [exportError, setExportError] = useState('');
 
   const [todayOils, setTodayOils] = useState<Record<string, any>>({});
+
+  // ESTADOS DO HISTÓRICO EDITÁVEL
+  const [recentLogs, setRecentLogs] = useState<OilLog[]>([]);
+  const [editingLog, setEditingLog] = useState<OilLog | null>(null);
+  const [editPolar, setEditPolar] = useState('');
+  const [editEval, setEditEval] = useState('');
+  const [editAction, setEditAction] = useState('');
+  const [isEditing, setIsEditing] = useState(false);
+
+  // MODAL APAGAR
+  const [logToDelete, setLogToDelete] = useState<OilLog | null>(null);
 
   const fetchTodayStatus = async () => {
     if (!companyId) return;
@@ -97,9 +120,17 @@ export default function OilsForm() {
       setStaffList(sList);
     });
 
+    // PUXAR HISTÓRICO
+    const qLogs = query(collection(db, 'oil_logs'), where('companyId', '==', companyId), orderBy('date', 'desc'), limit(20));
+    const unsubLogs = onSnapshot(qLogs, (snapshot) => {
+      const logsArr: OilLog[] = [];
+      snapshot.forEach(doc => logsArr.push({ id: doc.id, ...doc.data() } as OilLog));
+      setRecentLogs(logsArr);
+    });
+
     fetchTodayStatus().then(() => setIsLoading(false));
 
-    return () => { unsubEq(); unsubStaff(); };
+    return () => { unsubEq(); unsubStaff(); unsubLogs(); };
   }, [companyId]);
 
   const handleExportPDF = async () => {
@@ -108,7 +139,6 @@ export default function OilsForm() {
       const targetDate = new Date(exportMonth + '-01T00:00:00');
       const start = startOfMonth(targetDate).toISOString(); const end = endOfMonth(targetDate).toISOString();
       
-      // FILTRO OTIMIZADO PARA PDF: Na Base de Dados
       const q = query(
         collection(db, 'oil_logs'), 
         where('companyId', '==', companyId),
@@ -186,122 +216,284 @@ export default function OilsForm() {
     }
   };
 
+  // FUNÇÕES DE EDIÇÃO E ELIMINAÇÃO
+  const confirmDelete = async () => {
+    if (!logToDelete) return;
+    try {
+      await deleteDoc(doc(db, 'oil_logs', logToDelete.id));
+      await fetchTodayStatus();
+      setLogToDelete(null);
+    } catch (err) {
+      console.error('Erro ao apagar:', err);
+    }
+  };
+
+  const openEditModal = (log: OilLog) => {
+    setEditingLog(log);
+    setEditPolar(log.polarCompounds.toString());
+    setEditEval(log.evaluation);
+    setEditAction(log.action);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingLog) return;
+    setIsEditing(true);
+    try {
+      const polarValue = parseFloat(editPolar.replace(',', '.'));
+      let status = 'ok';
+      if (polarValue > 24 || editEval === 'Mau') status = 'critical';
+
+      await updateDoc(doc(db, 'oil_logs', editingLog.id), {
+        polarCompounds: polarValue,
+        evaluation: editEval,
+        action: editAction,
+        status: status
+      });
+
+      setEditingLog(null);
+      await fetchTodayStatus();
+    } catch (err) {
+      alert("Erro ao editar o registo.");
+    } finally {
+      setIsEditing(false);
+    }
+  };
+
   if (isLoading) return <div className="p-8 text-center text-slate-500"><Loader2 className="animate-spin mx-auto" /></div>;
 
   return (
-    <div className="max-w-4xl mx-auto pb-12">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-slate-900">Avaliação de Óleos</h1>
-        <p className="text-slate-500">Registe a qualidade dos óleos de fritura.</p>
+    <div className="max-w-5xl mx-auto pb-12 relative">
+      
+      {/* MODAL APAGAR */}
+      {logToDelete && (
+        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-in fade-in">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-8 text-center border border-slate-100 relative overflow-hidden">
+            <div className="w-20 h-20 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-6 shadow-inner relative z-10"><Trash2 size={40} /></div>
+            <h3 className="text-2xl font-black text-slate-900 mb-3 relative z-10">Apagar Registo?</h3>
+            <p className="text-slate-500 mb-8 font-medium relative z-10">Tem a certeza absoluta? Esta ação não pode ser desfeita e irá remover o registo do histórico.</p>
+            <div className="flex gap-3 relative z-10">
+              <button onClick={() => setLogToDelete(null)} className="flex-1 py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition-colors">Cancelar</button>
+              <button onClick={confirmDelete} className="flex-1 py-3.5 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-colors shadow-lg shadow-red-600/30">Sim, Apagar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL EDITAR */}
+      {editingLog && (
+        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-in fade-in">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-8 border border-slate-100">
+            <div className="flex justify-between items-center mb-6">
+              <h3 className="text-xl font-black text-slate-900 flex items-center gap-2"><Edit2 className="text-amber-500" /> Corrigir Registo</h3>
+              <button onClick={() => setEditingLog(null)} className="p-2 text-slate-400 hover:text-red-500 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors"><X size={20}/></button>
+            </div>
+            
+            <p className="text-sm text-slate-500 mb-6 font-medium">Equipamento: <strong className="text-slate-800">{editingLog.equipment}</strong></p>
+            
+            <div className="space-y-4 mb-8">
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-1">Aspeto Visual</label>
+                <select className="w-full p-3 border-2 border-amber-100 rounded-xl focus:ring-4 focus:ring-amber-50 outline-none" value={editEval} onChange={(e) => setEditEval(e.target.value)}>
+                  <option value="Bom">Bom (Claro / Limpo)</option>
+                  <option value="Aceitável">Aceitável (Ligeiramente Escuro)</option>
+                  <option value="Mau">Mau (Escuro / Fumos / Cheiro)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-1">Compostos Polares (%)</label>
+                <input type="number" step="0.1" className="w-full p-3 border-2 border-amber-100 rounded-xl focus:ring-4 focus:ring-amber-50 outline-none font-bold bg-slate-50" value={editPolar} onChange={(e) => setEditPolar(e.target.value)} />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-1">Ação Corretiva</label>
+                <select className="w-full p-3 border-2 border-amber-100 rounded-xl focus:ring-4 focus:ring-amber-50 outline-none" value={editAction} onChange={(e) => setEditAction(e.target.value)}>
+                  <option value="Nenhuma">Nenhuma Ação (Tudo OK)</option>
+                  <option value="Filtrar">Filtragem do Óleo</option>
+                  <option value="Mudança de Óleo">Substituição Completa</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex gap-3">
+              <button onClick={() => setEditingLog(null)} className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition-colors">Cancelar</button>
+              <button onClick={handleSaveEdit} disabled={isEditing || !editPolar} className="flex-1 py-3 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold transition-colors shadow-md disabled:opacity-50 flex justify-center items-center gap-2">
+                {isEditing ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />} Atualizar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CABEÇALHO */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 mb-8">
+        <div>
+          <h1 className="text-3xl font-black text-slate-900 flex items-center gap-3 tracking-tight"><Droplet className="text-amber-500" size={36}/> Avaliação de Óleos</h1>
+          <p className="text-slate-500 mt-2 text-lg font-medium">Controlo da qualidade das fritadeiras e compostos polares.</p>
+        </div>
       </div>
 
-      <div className="bg-amber-50 border-2 border-amber-200 p-4 rounded-xl mb-6 shadow-sm">
-        <h3 className="text-amber-900 font-bold mb-3 flex items-center gap-2"><FileDown size={18} /> Exportar Relatório em PDF</h3>
-        <div className="flex flex-col sm:flex-row items-center gap-3">
-          <div className="flex items-center gap-2 bg-white px-4 py-2.5 rounded-lg border border-amber-200 w-full sm:w-auto shadow-sm flex-1">
-            <CalendarDays size={20} className="text-amber-600" />
-            <input type="month" value={exportMonth} onChange={(e) => setExportMonth(e.target.value)} className="outline-none text-sm text-slate-700 bg-transparent font-bold w-full"/>
+      {/* EXPORTAÇÃO PDF PREMIUM */}
+      <div className="bg-slate-900 p-6 md:p-8 rounded-[2rem] mb-8 shadow-xl relative overflow-hidden">
+        <div className="absolute -right-10 -top-10 opacity-10 text-amber-500"><FileDown size={150}/></div>
+        <h3 className="text-white font-bold mb-5 flex items-center gap-2 text-lg relative z-10"><FileDown size={22} className="text-amber-400"/> Exportar Relatório Oficial (PDF)</h3>
+        <div className="flex flex-col md:flex-row items-center gap-4 relative z-10">
+          <div className="flex items-center gap-3 bg-slate-800/80 px-5 py-4 rounded-xl border border-slate-700 w-full shadow-inner flex-1">
+            <CalendarDays size={20} className="text-amber-400 shrink-0" />
+            <input type="month" value={exportMonth} onChange={(e) => setExportMonth(e.target.value)} className="outline-none text-white bg-transparent font-medium w-full color-scheme-dark cursor-pointer"/>
           </div>
-          <button onClick={handleExportPDF} disabled={isExporting} className="w-full sm:w-auto flex items-center justify-center gap-2 bg-amber-600 text-white px-6 py-3 rounded-lg hover:bg-amber-700 transition-colors disabled:opacity-50 text-sm font-bold shadow-md">
-            {isExporting ? <Loader2 size={18} className="animate-spin" /> : <FileDown size={18} />} Descarregar PDF
+          <button onClick={handleExportPDF} disabled={isExporting} className="w-full md:w-auto flex items-center justify-center gap-2 bg-amber-500 text-white px-8 py-4 rounded-xl hover:bg-amber-400 transition-colors disabled:opacity-50 font-bold shadow-[0_0_15px_rgba(245,158,11,0.4)] text-slate-900">
+            {isExporting ? <Loader2 size={20} className="animate-spin" /> : <FileDown size={20} />} Descarregar
           </button>
         </div>
-        {exportError && <p className="mt-3 text-sm text-red-600 font-medium flex items-center gap-1"><AlertCircle size={16} /> {exportError}</p>}
+        {exportError && <p className="mt-4 text-sm text-red-400 font-bold flex items-center gap-1.5 relative z-10 bg-red-900/30 p-3 rounded-lg border border-red-900/50"><AlertCircle size={18} /> {exportError}</p>}
       </div>
 
-      <div className="mb-8 bg-amber-50/50 border border-amber-100 rounded-xl p-4 shadow-sm">
-        <h3 className="text-sm font-bold text-amber-900 mb-3 flex items-center gap-2">
-          <AlertCircle size={16} /> Fritadeiras Avaliadas Hoje
+      {/* FRITADEIRAS DE HOJE */}
+      <div className="mb-10 bg-white border border-slate-100 rounded-[2rem] p-6 sm:p-8 shadow-sm hover:shadow-md transition-shadow">
+        <h3 className="text-base font-black text-slate-400 uppercase tracking-widest mb-6 flex items-center gap-2">
+          <AlertCircle size={18} /> Fritadeiras Avaliadas Hoje
         </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
           {equipments.map(eq => {
             const log = todayOils[eq.id];
             const isDone = !!log;
             return (
-              <div key={eq.id} className={`p-3 rounded-lg border ${isDone ? 'bg-white border-emerald-200' : 'bg-white border-red-200 shadow-[0_0_8px_rgba(220,38,38,0.15)]'}`}>
-                <div className="font-bold text-slate-800 text-sm mb-1">{eq.name}</div>
+              <div key={eq.id} className={`p-5 rounded-2xl border-2 transition-all ${isDone ? 'bg-emerald-50/30 border-emerald-100' : 'bg-white border-red-200 shadow-[0_0_15px_rgba(220,38,38,0.1)]'}`}>
+                <div className="font-bold text-slate-800 text-base mb-2">{eq.name}</div>
                 {isDone ? (
-                  <p className="text-xs text-slate-600 flex items-center gap-1">
-                    <CheckCircle2 size={12} className="text-emerald-500" /> 
+                  <p className="text-sm text-slate-600 font-medium flex items-center gap-1.5">
+                    <CheckCircle2 size={16} className="text-emerald-500" /> 
                     {log.time} - {log.staffName} ({log.polar}%)
                   </p>
                 ) : (
-                  <p className="text-xs text-red-600 font-bold flex items-center gap-1"><XCircle size={12}/> Pendente</p>
+                  <p className="text-sm text-red-600 font-bold flex items-center gap-1.5"><XCircle size={14}/> Avaliação Pendente</p>
                 )}
               </div>
             );
           })}
-          {equipments.length === 0 && <p className="text-sm text-slate-500">Nenhuma fritadeira configurada.</p>}
+          {equipments.length === 0 && <p className="text-sm text-slate-500 font-medium col-span-full">Nenhuma fritadeira configurada nas definições de equipamento.</p>}
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6">
-        <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-6">
-          <h2 className="text-lg font-bold text-slate-800 mb-4 border-b pb-2 flex items-center gap-2"><Droplet className="text-amber-500" /> Detalhes da Avaliação</h2>
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-2"><Clock size={16} className="text-amber-500" /> Data e Hora *</label>
-              <input type="datetime-local" className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none" value={datetime} onChange={(e) => setDatetime(e.target.value)} />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Equipamento *</label>
-              <select className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none font-bold text-slate-700 bg-slate-50" value={selectedEq} onChange={(e) => setSelectedEq(e.target.value)}>
-                <option value="">Selecione a Fritadeira...</option>
-                {equipments.map(eq => <option key={eq.id} value={eq.id}>{eq.name}</option>)}
-              </select>
-            </div>
+      {/* FORMULÁRIO PRINCIPAL */}
+      <form onSubmit={handleSubmit} className="space-y-6 mb-12">
+        <div className="bg-white rounded-[2rem] shadow-lg border border-slate-100 overflow-hidden">
+          <div className="p-6 sm:p-8 bg-gradient-to-r from-amber-500 to-orange-500">
+            <h2 className="text-xl font-bold text-white flex items-center gap-3"><Droplet size={24} /> Detalhes da Avaliação</h2>
           </div>
+          
+          <div className="p-6 sm:p-8">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-2 flex items-center gap-2"><Clock size={16} className="text-slate-400" /> Data e Hora *</label>
+                <input type="datetime-local" className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none font-bold text-slate-700 bg-slate-50 shadow-inner" value={datetime} onChange={(e) => setDatetime(e.target.value)} />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-2">Equipamento *</label>
+                <select className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none font-bold text-slate-800 bg-white shadow-sm" value={selectedEq} onChange={(e) => setSelectedEq(e.target.value)}>
+                  <option value="">Selecione a Fritadeira...</option>
+                  {equipments.map(eq => <option key={eq.id} value={eq.id}>{eq.name}</option>)}
+                </select>
+              </div>
+            </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Aspeto Visual *</label>
-              <select className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none" value={evaluation} onChange={(e) => setEvaluation(e.target.value)}>
-                <option value="Bom">Bom (Claro / Limpo)</option>
-                <option value="Aceitável">Aceitável (Ligeiramente Escuro)</option>
-                <option value="Mau">Mau (Escuro / Fumos / Cheiro)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Compostos Polares (%) *</label>
-              <input type="number" step="0.1" placeholder="Ex: 14.5" className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none font-bold" value={polarCompounds} onChange={(e) => setPolarCompounds(e.target.value)} />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Ação Corretiva *</label>
-              <select className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none" value={action} onChange={(e) => setAction(e.target.value)}>
-                <option value="Nenhuma">Nenhuma Ação (Tudo OK)</option>
-                <option value="Filtrar">Filtragem do Óleo</option>
-                <option value="Mudança de Óleo">Substituição Completa</option>
-              </select>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-2">Aspeto Visual *</label>
+                <select className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none bg-white font-medium" value={evaluation} onChange={(e) => setEvaluation(e.target.value)}>
+                  <option value="Bom">Bom (Claro / Limpo)</option>
+                  <option value="Aceitável">Aceitável (Ligeiramente Escuro)</option>
+                  <option value="Mau">Mau (Escuro / Fumos / Cheiro)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-2">Compostos Polares (%) *</label>
+                <input type="number" step="0.1" placeholder="Ex: 14.5" className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none font-black text-lg bg-slate-50 shadow-inner text-center" value={polarCompounds} onChange={(e) => setPolarCompounds(e.target.value)} />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-2">Ação Corretiva *</label>
+                <select className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none bg-white font-medium" value={action} onChange={(e) => setAction(e.target.value)}>
+                  <option value="Nenhuma">Nenhuma Ação (Tudo OK)</option>
+                  <option value="Filtrar">Filtragem do Óleo</option>
+                  <option value="Mudança de Óleo">Substituição Completa</option>
+                </select>
+              </div>
             </div>
           </div>
         </div>
 
-        {error && <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-lg flex items-start gap-3 text-sm"><AlertCircle size={20} className="shrink-0 mt-0.5" /><p className="font-bold">{error}</p></div>}
-        {success && <div className="p-4 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-lg flex items-start gap-3 text-sm"><CheckCircle2 size={20} className="shrink-0 mt-0.5" /><p className="font-bold">{success}</p></div>}
+        {error && <div className="p-5 bg-red-50 border border-red-100 text-red-700 rounded-2xl text-sm font-bold flex items-center gap-3 shadow-sm"><AlertCircle size={24}/><p>{error}</p></div>}
+        {success && <div className="p-5 bg-emerald-50 border border-emerald-100 text-emerald-700 rounded-2xl text-sm font-bold flex items-center gap-3 shadow-sm"><CheckCircle2 size={24}/><p>{success}</p></div>}
 
-        <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-6">
-          <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2"><UserCircle className="text-amber-600" /> Assinatura Eletrónica</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="bg-white rounded-[2rem] shadow-lg border border-slate-100 p-6 sm:p-8">
+          <h3 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-3 border-b border-slate-100 pb-4"><UserCircle className="text-amber-500" size={28} /> Assinatura Eletrónica</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Quem fez a medição? *</label>
-              <select className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none" value={staffId} onChange={(e) => setStaffId(e.target.value)}>
+              <label className="block text-sm font-bold text-slate-700 mb-2">Quem fez a medição? *</label>
+              <select className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none bg-white shadow-sm font-medium" value={staffId} onChange={(e) => setStaffId(e.target.value)}>
                 <option value="">Selecione o seu nome...</option>
                 {staffList.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-1"><KeyRound size={14} /> PIN *</label>
-              <input type="password" maxLength={4} className="w-full p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none font-mono tracking-widest text-center" placeholder="••••" value={pin} onChange={(e) => setPin(e.target.value)} />
+              <label className="block text-sm font-bold text-slate-700 mb-2 flex items-center gap-1.5"><KeyRound size={16} className="text-slate-400"/> PIN de Segurança *</label>
+              <input type="password" maxLength={4} className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none font-mono tracking-widest text-center text-lg shadow-inner bg-slate-50" placeholder="••••" value={pin} onChange={(e) => setPin(e.target.value)} />
             </div>
           </div>
-          <div className="pt-6 mt-6 border-t border-slate-100 flex justify-end">
-            <button type="submit" disabled={isSubmitting} className="px-8 py-3 w-full sm:w-auto bg-amber-500 text-white font-bold rounded-lg hover:bg-amber-600 transition-colors flex items-center justify-center gap-2 disabled:opacity-50 shadow-md">
-              {isSubmitting ? <Loader2 size={20} className="animate-spin" /> : <Save size={20} />} {isSubmitting ? 'A Guardar...' : 'Assinar e Guardar'}
+          <div className="pt-8 mt-8 border-t border-slate-100 flex justify-end">
+            <button type="submit" disabled={isSubmitting} className="px-10 py-4 w-full sm:w-auto bg-amber-500 text-white font-black rounded-xl hover:bg-amber-600 transition-all flex items-center justify-center gap-3 disabled:opacity-50 shadow-[0_0_20px_rgba(245,158,11,0.4)] transform hover:-translate-y-1">
+              {isSubmitting ? <Loader2 size={24} className="animate-spin" /> : <Save size={24} />} {isSubmitting ? 'A Guardar...' : 'Assinar e Guardar Registo'}
             </button>
           </div>
         </div>
       </form>
+
+      {/* SECÇÃO HISTÓRICO EDITÁVEL */}
+      <div className="bg-white rounded-[2rem] shadow-sm border border-slate-200 overflow-hidden">
+        <div className="p-6 sm:p-8 bg-slate-50 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+          <h2 className="text-xl font-black text-slate-800 flex items-center gap-3"><ClipboardList className="text-slate-400" size={24}/> Últimos Registos (Histórico)</h2>
+          <p className="text-sm font-medium text-slate-500">Pode corrigir ou apagar caso se tenha enganado.</p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-white text-slate-400 text-xs uppercase tracking-widest border-b border-slate-100">
+                <th className="p-5 font-bold">Data / Hora</th>
+                <th className="p-5 font-bold">Máquina</th>
+                <th className="p-5 font-bold">Compostos (%)</th>
+                <th className="p-5 font-bold">Avaliação</th>
+                <th className="p-5 font-bold">Funcionário</th>
+                <th className="p-5 font-bold text-center">Ações</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-50">
+              {recentLogs.length === 0 ? (
+                <tr><td colSpan={6} className="p-8 text-center text-slate-500 font-medium">Sem registos recentes.</td></tr>
+              ) : (
+                recentLogs.map(log => (
+                  <tr key={log.id} className="hover:bg-slate-50/80 transition-colors group">
+                    <td className="p-5 text-sm font-medium text-slate-600">{new Date(log.date).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' })}</td>
+                    <td className="p-5 text-sm font-bold text-slate-800">{log.equipment}</td>
+                    <td className="p-5">
+                      <span className={`text-sm font-black px-2.5 py-1 rounded-md ${log.status === 'critical' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-700'}`}>
+                        {log.polarCompounds} %
+                      </span>
+                    </td>
+                    <td className="p-5 text-sm text-slate-600 font-medium">{log.evaluation}</td>
+                    <td className="p-5 text-sm text-slate-500 font-medium">{log.staffName}</td>
+                    <td className="p-5 text-center">
+                      <div className="flex items-center justify-center gap-2 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button onClick={() => openEditModal(log)} className="p-2 text-slate-400 hover:text-amber-500 hover:bg-amber-50 rounded-lg transition-colors" title="Corrigir Registo"><Edit2 size={16}/></button>
+                        <button onClick={() => setLogToDelete(log)} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Apagar Registo"><Trash2 size={16}/></button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
     </div>
   );
 }

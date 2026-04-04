@@ -17,6 +17,7 @@ export default function Dashboard() {
   
   const [showModal, setShowModal] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false); 
+  const [showSaaSModal, setShowSaaSModal] = useState(false); // NOVO: Modal Premium para SaaS
   
   const [equipments, setEquipments] = useState<string[]>([]);
   const [selectedEq, setSelectedEq] = useState('');
@@ -65,25 +66,59 @@ export default function Dashboard() {
   const fetchDashboardData = async () => {
     if (!companyId) return;
     try {
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
+      // CORREÇÃO DO BUG DE FUSO HORÁRIO (Timezone Fix)
+      // Em vez de usar 00:00 UTC, criamos a string de "hoje" na hora local exata (pt-PT).
+      const todayStr = new Date().toLocaleDateString('pt-PT');
       
-      const qTemp = query(collection(db, 'temperature_logs'), where('companyId', '==', companyId), where('date', '>=', todayStart.toISOString()));
+      // Puxamos as últimas 48h para ter a certeza que nenhum fuso horário escapa
+      const fetchStart = new Date();
+      fetchStart.setDate(fetchStart.getDate() - 2); 
+      const fetchStartIso = fetchStart.toISOString();
+      
+      // 1. TEMPERATURAS
+      const qTemp = query(collection(db, 'temperature_logs'), where('companyId', '==', companyId), where('date', '>=', fetchStartIso));
       const snapTemp = await getDocs(qTemp);
-      let alertasTemp = 0; snapTemp.forEach(d => { if (d.data().status === 'critical') alertasTemp++; });
+      let countTemp = 0; let alertasTemp = 0; 
+      snapTemp.forEach(d => { 
+        if (new Date(d.data().date).toLocaleDateString('pt-PT') === todayStr) {
+          countTemp++;
+          if (d.data().status === 'critical') alertasTemp++; 
+        }
+      });
 
-      const qOil = query(collection(db, 'oil_logs'), where('companyId', '==', companyId), where('date', '>=', todayStart.toISOString()));
+      // 2. ÓLEOS
+      const qOil = query(collection(db, 'oil_logs'), where('companyId', '==', companyId), where('date', '>=', fetchStartIso));
       const snapOil = await getDocs(qOil);
-      let alertasOil = 0; snapOil.forEach(d => { if (d.data().status === 'critical') alertasOil++; });
+      let countOil = 0; let alertasOil = 0; 
+      snapOil.forEach(d => { 
+        if (new Date(d.data().date).toLocaleDateString('pt-PT') === todayStr) {
+          countOil++;
+          if (d.data().status === 'critical') alertasOil++; 
+        }
+      });
 
-      const qGoods = query(collection(db, 'goods_logs'), where('companyId', '==', companyId), where('date', '>=', todayStart.toISOString()));
+      // 3. MERCADORIAS
+      const qGoods = query(collection(db, 'goods_logs'), where('companyId', '==', companyId), where('date', '>=', fetchStartIso));
       const snapGoods = await getDocs(qGoods);
-      let alertasGoods = 0; snapGoods.forEach(d => { if (d.data().logType === 'critical') alertasGoods++; });
+      let countGoods = 0; let alertasGoods = 0; 
+      snapGoods.forEach(d => { 
+        if (new Date(d.data().date).toLocaleDateString('pt-PT') === todayStr) {
+          countGoods++;
+          if (d.data().logType === 'critical') alertasGoods++; 
+        }
+      });
 
-      const qClean = query(collection(db, 'cleaning_logs'), where('companyId', '==', companyId), where('date', '>=', todayStart.toISOString()));
+      // 4. LIMPEZAS
+      const qClean = query(collection(db, 'cleaning_logs'), where('companyId', '==', companyId), where('date', '>=', fetchStartIso));
       const snapClean = await getDocs(qClean);
+      let countClean = 0;
+      snapClean.forEach(d => { 
+        if (new Date(d.data().date).toLocaleDateString('pt-PT') === todayStr) {
+          countClean++;
+        }
+      });
 
-      setStats({ temperaturas: snapTemp.size, alertas: alertasTemp, oleos: snapOil.size, alertasOleos: alertasOil, mercadorias: snapGoods.size, alertasMercadorias: alertasGoods, limpezas: snapClean.size });
+      setStats({ temperaturas: countTemp, alertas: alertasTemp, oleos: countOil, alertasOleos: alertasOil, mercadorias: countGoods, alertasMercadorias: alertasGoods, limpezas: countClean });
 
       const qEqs = query(collection(db, 'equipments'), where('companyId', '==', companyId));
       const snapEqs = await getDocs(qEqs);
@@ -93,14 +128,19 @@ export default function Dashboard() {
       const staffSnap = await getDocs(qStaff);
       setStaffList(staffSnap.docs.map(d => ({ id: d.id, ...d.data() })));
 
+      // CORREÇÃO: Avisos Críticos - Há quantos dias não há registos (Hora Local)
       const qLastTemp = query(collection(db, 'temperature_logs'), where('companyId', '==', companyId), orderBy('date', 'desc'), limit(1));
       const snapLastTemp = await getDocs(qLastTemp);
       if (!snapLastTemp.empty) {
-        const lastDateObj = new Date(snapLastTemp.docs[0].data().date);
-        lastDateObj.setHours(0, 0, 0, 0);
+        const lastDateStr = new Date(snapLastTemp.docs[0].data().date).toLocaleDateString('pt-PT');
+        const [lastD, lastM, lastY] = lastDateStr.split('/');
+        const lastDateLocal = new Date(Number(lastY), Number(lastM) - 1, Number(lastD));
+        
+        const todayLocal = new Date();
+        todayLocal.setHours(0, 0, 0, 0);
 
-        if (lastDateObj.getTime() < todayStart.getTime()) {
-          const diffTime = todayStart.getTime() - lastDateObj.getTime();
+        if (lastDateLocal.getTime() < todayLocal.getTime()) {
+          const diffTime = todayLocal.getTime() - lastDateLocal.getTime();
           const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
           setDiasSemRegisto(diffDays);
         } else {
@@ -409,10 +449,39 @@ export default function Dashboard() {
     } catch (err) { setClosedError('Erro ao registar o encerramento da loja.'); } finally { setIsClosingDay(false); }
   };
 
+  const handlePrepareForSaaS = async () => {
+    setShowSaaSModal(false); // Fecha o modal
+    setIsGenerating(true);
+    setGenerationError('');
+    try {
+      const collectionsToMigrate = ['temperature_logs', 'oil_logs', 'goods_logs', 'cleaning_logs', 'equipments', 'staff', 'external_services', 'technical_sheets'];
+      let updatedCount = 0;
+
+      for (const colName of collectionsToMigrate) {
+        const snap = await getDocs(collection(db, colName));
+        const promises = snap.docs.map(d => {
+          const data = d.data();
+          if (!data.companyId) {
+            updatedCount++;
+            return updateDoc(doc(db, colName, d.id), { companyId: 'master_junior' });
+          }
+          return Promise.resolve();
+        });
+        await Promise.all(promises);
+      }
+      
+      setSuccessMessage(`Fase 1 Concluída! Base de dados preparada para o formato SaaS. ${updatedCount} registos foram protegidos e associados à sua conta Mestre.`);
+    } catch(err: any) {
+      setGenerationError("Erro ao preparar base de dados: " + err.message);
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12 relative">
       
-      {/* O BANNER DE 7 DIAS GRÁTIS SÓ APARECE NA RETA FINAL */}
+      {/* O BANNER DE 7 DIAS GRÁTIS */}
       {trialDaysLeft !== null && trialDaysLeft <= 7 && companyId !== 'master_junior' && (
         <div className="bg-gradient-to-r from-blue-600 to-indigo-700 rounded-xl shadow-lg p-5 mb-2 flex flex-col sm:flex-row items-center justify-between gap-4 border border-blue-500 animate-in fade-in slide-in-from-top-4">
           <div className="flex items-center gap-3">
@@ -427,6 +496,22 @@ export default function Dashboard() {
           <button onClick={() => setShowUpgradeModal(true)} className="bg-white text-blue-700 hover:bg-blue-50 px-6 py-3 rounded-xl font-bold shadow-sm transition-colors whitespace-nowrap flex items-center gap-2">
             Ver Planos <ArrowRight size={18} />
           </button>
+        </div>
+      )}
+
+      {/* NOVO MODAL SAAS (Substitui o window.confirm) */}
+      {showSaaSModal && (
+        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-[100] p-4 animate-in fade-in">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-8 text-center border border-slate-100 relative overflow-hidden">
+            <div className="absolute -right-4 -top-4 bg-indigo-50 w-24 h-24 rounded-full"></div>
+            <div className="w-20 h-20 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center mx-auto mb-6 shadow-inner relative z-10"><Database size={40} /></div>
+            <h3 className="text-2xl font-black text-slate-900 mb-3 relative z-10">Proteção de Dados (SaaS)</h3>
+            <p className="text-slate-500 mb-8 font-medium relative z-10">Este processo vai carimbar todos os dados atuais com o seu ID mestre para proteger a sua conta e isolá-la de futuros clientes. Deseja avançar?</p>
+            <div className="flex gap-3 relative z-10">
+              <button onClick={() => setShowSaaSModal(false)} className="flex-1 py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition-colors">Cancelar</button>
+              <button onClick={handlePrepareForSaaS} className="flex-1 py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition-colors shadow-lg shadow-indigo-600/30">Sim, Proteger</button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -616,130 +701,197 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-100 flex items-center gap-4">
-          <div className="bg-blue-500 p-3 rounded-lg text-white"><Thermometer size={24} /></div>
-          <div><p className="text-sm text-slate-500 font-medium">Temperaturas Hoje</p><p className="text-2xl font-bold text-slate-900">{stats.temperaturas}</p></div>
+      {/* UPGRADE PREMIUM: CARTOES ESTATÍSTICAS */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-5 hover:shadow-md transition-shadow relative overflow-hidden group">
+          <div className="absolute -right-4 -top-4 bg-blue-50 w-24 h-24 rounded-full group-hover:scale-150 transition-transform duration-500 ease-out"></div>
+          <div className="bg-gradient-to-br from-blue-500 to-blue-600 p-4 rounded-xl text-white relative z-10 shadow-md shadow-blue-500/20"><Thermometer size={28} /></div>
+          <div className="relative z-10">
+            <p className="text-xs text-slate-400 font-bold uppercase tracking-wider mb-1">Temperaturas Hoje</p>
+            <p className="text-3xl font-black text-slate-900">{stats.temperaturas}</p>
+          </div>
         </div>
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-100 flex items-center gap-4">
-          <div className="bg-amber-500 p-3 rounded-lg text-white"><Droplet size={24} /></div>
-          <div><p className="text-sm text-slate-500 font-medium">Óleos Hoje</p><p className="text-2xl font-bold text-slate-900">{stats.oleos}</p></div>
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-5 hover:shadow-md transition-shadow relative overflow-hidden group">
+          <div className="absolute -right-4 -top-4 bg-amber-50 w-24 h-24 rounded-full group-hover:scale-150 transition-transform duration-500 ease-out"></div>
+          <div className="bg-gradient-to-br from-amber-400 to-amber-500 p-4 rounded-xl text-white relative z-10 shadow-md shadow-amber-500/20"><Droplet size={28} /></div>
+          <div className="relative z-10">
+            <p className="text-xs text-slate-400 font-bold uppercase tracking-wider mb-1">Óleos Hoje</p>
+            <p className="text-3xl font-black text-slate-900">{stats.oleos}</p>
+          </div>
         </div>
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-100 flex items-center gap-4">
-          <div className="bg-emerald-500 p-3 rounded-lg text-white"><Package size={24} /></div>
-          <div><p className="text-sm text-slate-500 font-medium">Entregas Hoje</p><p className="text-2xl font-bold text-slate-900">{stats.mercadorias}</p></div>
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-5 hover:shadow-md transition-shadow relative overflow-hidden group">
+          <div className="absolute -right-4 -top-4 bg-emerald-50 w-24 h-24 rounded-full group-hover:scale-150 transition-transform duration-500 ease-out"></div>
+          <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 p-4 rounded-xl text-white relative z-10 shadow-md shadow-emerald-500/20"><Package size={28} /></div>
+          <div className="relative z-10">
+            <p className="text-xs text-slate-400 font-bold uppercase tracking-wider mb-1">Entregas Hoje</p>
+            <p className="text-3xl font-black text-slate-900">{stats.mercadorias}</p>
+          </div>
         </div>
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-100 flex items-center gap-4">
-          <div className="bg-purple-500 p-3 rounded-lg text-white"><ClipboardCheck size={24} /></div>
-          <div><p className="text-sm text-slate-500 font-medium">Limpezas Hoje</p><p className="text-2xl font-bold text-slate-900">{stats.limpezas}</p></div>
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-5 hover:shadow-md transition-shadow relative overflow-hidden group">
+          <div className="absolute -right-4 -top-4 bg-purple-50 w-24 h-24 rounded-full group-hover:scale-150 transition-transform duration-500 ease-out"></div>
+          <div className="bg-gradient-to-br from-purple-500 to-purple-600 p-4 rounded-xl text-white relative z-10 shadow-md shadow-purple-500/20"><ClipboardCheck size={28} /></div>
+          <div className="relative z-10">
+            <p className="text-xs text-slate-400 font-bold uppercase tracking-wider mb-1">Limpezas Hoje</p>
+            <p className="text-3xl font-black text-slate-900">{stats.limpezas}</p>
+          </div>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-white rounded-xl shadow-sm border border-slate-100 p-6">
-          <h2 className="text-lg font-bold text-slate-900 mb-4">Ações Rápidas</h2>
+        
+        {/* UPGRADE PREMIUM: AÇÕES RÁPIDAS */}
+        <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
+          <h2 className="text-lg font-bold text-slate-900 mb-6 flex items-center gap-2">Ações Rápidas</h2>
           
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
-            <Link to="/temperaturas" className="flex flex-col items-center justify-center p-4 bg-slate-50 rounded-lg hover:bg-blue-50 transition-colors border border-slate-100 group shadow-sm"><Thermometer className="text-slate-400 group-hover:text-blue-500 mb-2" size={32} /><span className="text-sm font-medium text-slate-700 text-center">Registar Temp.</span></Link>
-            <Link to="/oleos" className="flex flex-col items-center justify-center p-4 bg-slate-50 rounded-lg hover:bg-amber-50 transition-colors border border-slate-100 group shadow-sm"><Droplet className="text-slate-400 group-hover:text-amber-500 mb-2" size={32} /><span className="text-sm font-medium text-slate-700 text-center">Avaliar Óleo</span></Link>
-            <Link to="/mercadorias" className="flex flex-col items-center justify-center p-4 bg-slate-50 rounded-lg hover:bg-emerald-50 transition-colors border border-slate-100 group shadow-sm"><Package className="text-slate-400 group-hover:text-emerald-500 mb-2" size={32} /><span className="text-sm font-medium text-slate-700 text-center">Receção Merc.</span></Link>
-            <Link to="/limpezas" className="flex flex-col items-center justify-center p-4 bg-slate-50 rounded-lg hover:bg-purple-50 transition-colors border border-slate-100 group shadow-sm"><ClipboardCheck className="text-slate-400 group-hover:text-purple-500 mb-2" size={32} /><span className="text-sm font-medium text-slate-700 text-center">Plano Limpeza</span></Link>
+            <Link to="/temperaturas" className="flex flex-col items-center justify-center p-5 bg-white rounded-2xl hover:bg-blue-50 transition-all border border-slate-100 group shadow-sm hover:shadow-md hover:border-blue-200 transform hover:-translate-y-1">
+              <div className="bg-blue-50 p-3 rounded-full mb-3 group-hover:bg-blue-100 transition-colors"><Thermometer className="text-blue-500" size={28} /></div>
+              <span className="text-sm font-bold text-slate-700 text-center group-hover:text-blue-700">Registar Temp.</span>
+            </Link>
             
-            <button onClick={() => setShowClosedModal(true)} className="flex flex-col items-center justify-center p-4 bg-slate-50 rounded-lg hover:bg-indigo-50 transition-colors border border-slate-100 group shadow-sm">
-              <CalendarOff className="text-slate-400 group-hover:text-indigo-500 mb-2" size={32} />
-              <span className="text-sm font-medium text-slate-700 text-center">Dia Descanso</span>
+            <Link to="/oleos" className="flex flex-col items-center justify-center p-5 bg-white rounded-2xl hover:bg-amber-50 transition-all border border-slate-100 group shadow-sm hover:shadow-md hover:border-amber-200 transform hover:-translate-y-1">
+              <div className="bg-amber-50 p-3 rounded-full mb-3 group-hover:bg-amber-100 transition-colors"><Droplet className="text-amber-500" size={28} /></div>
+              <span className="text-sm font-bold text-slate-700 text-center group-hover:text-amber-700">Avaliar Óleo</span>
+            </Link>
+            
+            <Link to="/mercadorias" className="flex flex-col items-center justify-center p-5 bg-white rounded-2xl hover:bg-emerald-50 transition-all border border-slate-100 group shadow-sm hover:shadow-md hover:border-emerald-200 transform hover:-translate-y-1">
+              <div className="bg-emerald-50 p-3 rounded-full mb-3 group-hover:bg-emerald-100 transition-colors"><Package className="text-emerald-500" size={28} /></div>
+              <span className="text-sm font-bold text-slate-700 text-center group-hover:text-emerald-700">Receção Merc.</span>
+            </Link>
+            
+            <Link to="/limpezas" className="flex flex-col items-center justify-center p-5 bg-white rounded-2xl hover:bg-purple-50 transition-all border border-slate-100 group shadow-sm hover:shadow-md hover:border-purple-200 transform hover:-translate-y-1">
+              <div className="bg-purple-50 p-3 rounded-full mb-3 group-hover:bg-purple-100 transition-colors"><ClipboardCheck className="text-purple-500" size={28} /></div>
+              <span className="text-sm font-bold text-slate-700 text-center group-hover:text-purple-700">Plano Limpeza</span>
+            </Link>
+            
+            <button onClick={() => setShowClosedModal(true)} className="flex flex-col items-center justify-center p-5 bg-white rounded-2xl hover:bg-indigo-50 transition-all border border-slate-100 group shadow-sm hover:shadow-md hover:border-indigo-200 transform hover:-translate-y-1 w-full">
+              <div className="bg-indigo-50 p-3 rounded-full mb-3 group-hover:bg-indigo-100 transition-colors"><CalendarOff className="text-indigo-500" size={28} /></div>
+              <span className="text-sm font-bold text-slate-700 text-center group-hover:text-indigo-700">Dia Descanso</span>
             </button>
           </div>
         </div>
 
-        <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-6">
-          <h2 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2"><AlertTriangle className="text-red-500" size={20} /> Avisos Críticos</h2>
-          <div className="space-y-4">
+        {/* UPGRADE PREMIUM: AVISOS CRÍTICOS */}
+        <div className="bg-white rounded-2xl shadow-sm border border-red-100 p-6 relative overflow-hidden">
+          <div className="absolute top-0 left-0 w-1.5 h-full bg-gradient-to-b from-red-400 to-red-600"></div>
+          <h2 className="text-lg font-bold text-slate-900 mb-5 flex items-center gap-2 ml-2">
+            <AlertTriangle className="text-red-500 animate-pulse" size={22} /> Avisos Críticos
+          </h2>
+          
+          <div className="space-y-4 ml-2">
             {diasSemRegisto > 0 && diasSemRegisto !== 999 && (
-              <div className="flex gap-3 items-start border-b border-slate-50 pb-3 animate-pulse">
-                <div className="w-2 h-2 mt-2 rounded-full bg-red-600 shrink-0 shadow-[0_0_8px_rgba(220,38,38,0.8)]" />
+              <div className="flex gap-3 items-start border-b border-slate-50 pb-3">
+                <div className="w-2 h-2 mt-2.5 rounded-full bg-red-600 shrink-0 shadow-[0_0_8px_rgba(220,38,38,0.8)] animate-ping" />
                 <div>
                   <p className="text-sm font-bold text-red-700 flex items-center gap-1"><Clock size={14}/> Faltam Registos Diários!</p>
-                  <p className="text-sm text-slate-600 font-medium">Atenção: A equipa não regista temperaturas há {diasSemRegisto} dia(s).</p>
+                  <p className="text-sm text-slate-600 font-medium">A equipa não regista temperaturas há {diasSemRegisto} dia(s).</p>
                 </div>
               </div>
             )}
             {docsAExpirar.length > 0 && docsAExpirar.map((doc, i) => (
               <div key={i} className="flex gap-3 items-start border-b border-slate-50 pb-3">
-                <div className={`w-2 h-2 mt-2 rounded-full shrink-0 ${doc.diffDays < 0 ? 'bg-red-600 animate-bounce' : 'bg-orange-500'}`} />
+                <div className={`w-2 h-2 mt-2.5 rounded-full shrink-0 ${doc.diffDays < 0 ? 'bg-red-600 animate-bounce' : 'bg-orange-500'}`} />
                 <div>
-                  <p className={`text-sm font-bold ${doc.diffDays < 0 ? 'text-red-700' : 'text-orange-700'} flex items-center gap-1`}><ShieldCheck size={14}/> Documento {doc.diffDays < 0 ? 'Caducado!' : 'a Expirar'}</p>
-                  <p className="text-sm text-slate-600">O certificado de <strong>{doc.company} ({doc.type})</strong> {doc.diffDays < 0 ? ` expirou há ${Math.abs(doc.diffDays)} dias!` : ` expira daqui a ${doc.diffDays} dias.`}</p>
+                  <p className={`text-sm font-bold ${doc.diffDays < 0 ? 'text-red-700' : 'text-orange-600'} flex items-center gap-1`}><ShieldCheck size={14}/> Documento {doc.diffDays < 0 ? 'Caducado!' : 'a Expirar'}</p>
+                  <p className="text-sm text-slate-600"><strong>{doc.company} ({doc.type})</strong> {doc.diffDays < 0 ? ` expirou há ${Math.abs(doc.diffDays)} dias!` : ` expira daqui a ${doc.diffDays} dias.`}</p>
                 </div>
               </div>
             ))}
-            {stats.alertas > 0 && <div className="flex gap-3 items-start border-b border-slate-50 pb-3"><div className="w-2 h-2 mt-2 rounded-full bg-red-500 shrink-0" /><div><p className="text-sm font-bold text-red-700">Temperaturas</p><p className="text-sm text-slate-600">Teve {stats.alertas} registo(s) crítico(s) hoje.</p></div></div>}
-            {stats.alertasOleos > 0 && <div className="flex gap-3 items-start border-b border-slate-50 pb-3"><div className="w-2 h-2 mt-2 rounded-full bg-amber-500 shrink-0" /><div><p className="text-sm font-bold text-amber-700">Óleo Degradado</p><p className="text-sm text-slate-600">Teve {stats.alertasOleos} avaliação(ões) crítica(s) de óleo hoje.</p></div></div>}
-            {stats.alertas === 0 && diasSemRegisto === 0 && docsAExpirar.length === 0 && <p className="text-sm text-emerald-600 font-medium flex items-center gap-2"><ShieldCheck size={18} /> Tudo conforme e atualizado.</p>}
+            {stats.alertas > 0 && (
+              <div className="flex gap-3 items-start border-b border-slate-50 pb-3">
+                <div className="w-2 h-2 mt-2.5 rounded-full bg-red-500 shrink-0" />
+                <div>
+                  <p className="text-sm font-bold text-red-700">Temperaturas</p>
+                  <p className="text-sm text-slate-600">Teve {stats.alertas} registo(s) crítico(s) hoje.</p>
+                </div>
+              </div>
+            )}
+            {stats.alertasOleos > 0 && (
+              <div className="flex gap-3 items-start border-b border-slate-50 pb-3">
+                <div className="w-2 h-2 mt-2.5 rounded-full bg-amber-500 shrink-0" />
+                <div>
+                  <p className="text-sm font-bold text-amber-700">Óleo Degradado</p>
+                  <p className="text-sm text-slate-600">Teve {stats.alertasOleos} avaliação(ões) crítica(s) de óleo hoje.</p>
+                </div>
+              </div>
+            )}
+            
+            {stats.alertas === 0 && diasSemRegisto === 0 && docsAExpirar.length === 0 && (
+              <div className="bg-emerald-50 p-4 rounded-xl border border-emerald-100 flex items-center gap-3">
+                <ShieldCheck size={24} className="text-emerald-500" /> 
+                <p className="text-sm text-emerald-700 font-bold">Tudo conforme e atualizado. Bom trabalho!</p>
+              </div>
+            )}
           </div>
         </div>
       </div>
       
       {showDevPanel && (
-        <div className="mt-8 bg-slate-900 rounded-xl p-6 border border-slate-800 shadow-2xl animate-in fade-in slide-in-from-bottom-4">
-          <div className="flex flex-col xl:flex-row items-start justify-between gap-6">
+        <div className="mt-8 bg-slate-900 rounded-2xl p-6 md:p-8 border border-slate-800 shadow-2xl animate-in fade-in slide-in-from-bottom-4 relative overflow-hidden">
+          <div className="absolute right-0 top-0 opacity-5"><Database size={200}/></div>
+          <div className="flex flex-col xl:flex-row items-start justify-between gap-6 relative z-10">
             <div className="w-full xl:w-auto">
-              <h3 className="text-white font-bold text-lg flex items-center gap-2"><Wand2 className="text-blue-400" /> Ferramenta de Backoffice</h3>
-              <p className="text-slate-400 text-sm mt-1 mb-4">Gira o histórico automático ou faça auditorias à base de dados.</p>
+              <h3 className="text-white font-black text-xl flex items-center gap-3 mb-2"><Wand2 className="text-blue-400" /> Ferramenta de Backoffice</h3>
+              <p className="text-slate-400 text-sm mb-6">Gira o histórico automático ou faça auditorias à base de dados de forma segura.</p>
               
               <div className="flex flex-wrap gap-3">
-                <button onClick={runAudit} disabled={isAuditing} className="bg-slate-800 hover:bg-slate-700 text-emerald-400 px-4 py-2.5 rounded-lg font-bold flex items-center gap-2 text-sm transition-colors border border-slate-700">
-                  {isAuditing ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
+                <button onClick={runAudit} disabled={isAuditing} className="bg-slate-800 hover:bg-slate-700 text-emerald-400 px-5 py-3 rounded-xl font-bold flex items-center gap-2 text-sm transition-colors border border-slate-700 shadow-md">
+                  {isAuditing ? <Loader2 size={18} className="animate-spin" /> : <Search size={18} />}
                   Auditar Falhas (Este Ano)
+                </button>
+
+                <button onClick={() => setShowSaaSModal(true)} disabled={isGenerating} className="bg-slate-800 hover:bg-indigo-900 text-indigo-400 hover:text-indigo-200 px-5 py-3 rounded-xl font-bold flex items-center gap-2 text-sm transition-colors border border-slate-700 hover:border-indigo-500 shadow-md">
+                  {isGenerating ? <Loader2 size={18} className="animate-spin" /> : <Database size={18} />}
+                  Preparar App para SaaS (Proteger)
                 </button>
               </div>
 
               {auditResults !== null && (
-                <div className="mt-4 bg-slate-800 p-4 rounded-lg border border-slate-700 max-w-md">
+                <div className="mt-6 bg-slate-950 p-5 rounded-xl border border-slate-800 max-w-md shadow-inner">
                   {auditResults.length === 0 ? (
-                    <p className="text-emerald-400 font-bold text-sm flex items-center gap-2"><CheckCircle2 size={16}/> Parabéns! Não há dias em falta neste ano.</p>
+                    <p className="text-emerald-400 font-bold text-sm flex items-center gap-2"><CheckCircle2 size={18}/> Parabéns! Não há dias em falta neste ano.</p>
                   ) : (
                     <div>
-                      <p className="text-orange-400 font-bold text-sm mb-2 flex items-center gap-2"><AlertTriangle size={16}/> Falta preencher os seguintes dias:</p>
-                      <ul className="list-disc pl-5 space-y-1">
+                      <p className="text-orange-400 font-bold text-sm mb-3 flex items-center gap-2"><AlertTriangle size={18}/> Falta preencher os seguintes dias:</p>
+                      <ul className="list-disc pl-5 space-y-1 mb-3">
                         {auditResults.map((res, i) => (
                           <li key={i} className="text-slate-300 text-xs font-mono">{res}</li>
                         ))}
                       </ul>
-                      <p className="text-xs text-slate-500 mt-3">Copie as datas acima para o injetor de dados ao lado.</p>
+                      <p className="text-[10px] text-slate-500 uppercase tracking-widest font-bold">Copie as datas acima para o injetor de dados ao lado.</p>
                     </div>
                   )}
                 </div>
               )}
             </div>
 
-            <div className="flex flex-col gap-3 shrink-0 w-full xl:w-auto mt-4 xl:mt-0">
+            <div className="flex flex-col gap-4 shrink-0 w-full xl:w-auto mt-4 xl:mt-0">
               
               {!showConfirmDelete ? (
-                <button onClick={() => setShowConfirmDelete(true)} className="bg-slate-800 hover:bg-slate-700 text-red-400 px-4 py-2.5 rounded-lg font-bold flex items-center justify-center gap-2 text-sm w-full transition-colors border border-slate-700"><Trash2 size={16} /> Limpar Histórico Atual</button>
+                <button onClick={() => setShowConfirmDelete(true)} className="bg-slate-800 hover:bg-red-900/50 text-red-400 hover:text-red-300 px-5 py-3 rounded-xl font-bold flex items-center justify-center gap-2 text-sm w-full transition-colors border border-slate-700 hover:border-red-800 shadow-md"><Trash2 size={18} /> Limpar Histórico Atual</button>
               ) : (
-                <div className="flex flex-col sm:flex-row items-center gap-3 bg-red-900/30 p-3 rounded-lg border border-red-900">
-                  <span className="text-red-400 font-medium text-sm px-2">Tem a certeza?</span>
+                <div className="flex flex-col sm:flex-row items-center gap-3 bg-red-950/50 p-4 rounded-xl border border-red-900 shadow-inner">
+                  <span className="text-red-400 font-bold text-sm px-2">Tem a certeza absoluta?</span>
                   <div className="flex gap-2 w-full sm:w-auto">
-                    <button onClick={() => setShowConfirmDelete(false)} className="flex-1 sm:flex-none bg-slate-700 text-white px-4 py-2 rounded-md text-sm hover:bg-slate-600 transition-colors">Cancelar</button>
-                    <button onClick={handleClearDatabase} disabled={isDeleting} className="flex-1 sm:flex-none bg-red-600 text-white px-4 py-2 rounded-md text-sm font-bold disabled:opacity-50 hover:bg-red-700 transition-colors">Apagar Tudo</button>
+                    <button onClick={() => setShowConfirmDelete(false)} className="flex-1 sm:flex-none bg-slate-800 text-white px-5 py-2.5 rounded-lg text-sm hover:bg-slate-700 transition-colors font-bold border border-slate-700">Cancelar</button>
+                    <button onClick={handleClearDatabase} disabled={isDeleting} className="flex-1 sm:flex-none bg-red-600 text-white px-5 py-2.5 rounded-lg text-sm font-bold disabled:opacity-50 hover:bg-red-700 transition-colors shadow-md">Apagar Tudo</button>
                   </div>
                 </div>
               )}
 
               {!showConfirmGen ? (
-                <button onClick={() => setShowConfirmGen(true)} className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-lg font-bold flex items-center justify-center gap-2 text-sm w-full transition-colors"><Wand2 size={16} /> Gerar Histórico (Escolher Datas)</button>
+                <button onClick={() => setShowConfirmGen(true)} className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-3 rounded-xl font-bold flex items-center justify-center gap-2 text-sm w-full transition-colors shadow-md shadow-blue-900/20"><Wand2 size={18} /> Gerar Histórico (Escolher Datas)</button>
               ) : (
-                <div className="flex flex-col gap-3 bg-slate-800 p-3.5 rounded-lg border border-blue-900 shadow-inner w-full sm:w-auto">
-                  <div className="flex flex-col sm:flex-row items-center gap-2 justify-center sm:justify-start">
-                    <input type="date" value={genStartDate} onChange={e => setGenStartDate(e.target.value)} className="p-2 rounded-md bg-slate-700 text-white text-sm border border-slate-600 outline-none focus:border-blue-500 w-full sm:w-auto" />
-                    <span className="text-slate-400 text-sm font-medium hidden sm:block">até</span>
-                    <input type="date" value={genEndDate} onChange={e => setGenEndDate(e.target.value)} className="p-2 rounded-md bg-slate-700 text-white text-sm border border-slate-600 outline-none focus:border-blue-500 w-full sm:w-auto" />
+                <div className="flex flex-col gap-4 bg-slate-950 p-5 rounded-xl border border-blue-900/50 shadow-inner w-full sm:w-auto">
+                  <div className="flex flex-col sm:flex-row items-center gap-3 justify-center sm:justify-start">
+                    <input type="date" value={genStartDate} onChange={e => setGenStartDate(e.target.value)} className="p-2.5 rounded-lg bg-slate-900 text-white text-sm border border-slate-700 outline-none focus:border-blue-500 w-full sm:w-auto" />
+                    <span className="text-slate-500 text-sm font-bold hidden sm:block">até</span>
+                    <input type="date" value={genEndDate} onChange={e => setGenEndDate(e.target.value)} className="p-2.5 rounded-lg bg-slate-900 text-white text-sm border border-slate-700 outline-none focus:border-blue-500 w-full sm:w-auto" />
                   </div>
                   <div className="flex gap-2 justify-end w-full">
-                    <button onClick={() => setShowConfirmGen(false)} className="flex-1 sm:flex-none bg-slate-700 text-white px-4 py-2 rounded-md text-sm font-bold hover:bg-slate-600 transition-colors">Cancelar</button>
-                    <button onClick={executeDataGeneration} disabled={isGenerating} className="flex-1 sm:flex-none bg-blue-600 text-white px-4 py-2 rounded-md text-sm font-bold hover:bg-blue-700 transition-colors disabled:opacity-50 flex justify-center items-center gap-2">
-                      {isGenerating ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />} Injetar Dados
+                    <button onClick={() => setShowConfirmGen(false)} className="flex-1 sm:flex-none bg-slate-800 text-white px-5 py-2.5 rounded-lg text-sm font-bold hover:bg-slate-700 transition-colors border border-slate-700">Cancelar</button>
+                    <button onClick={executeDataGeneration} disabled={isGenerating} className="flex-1 sm:flex-none bg-blue-600 text-white px-5 py-2.5 rounded-lg text-sm font-bold hover:bg-blue-700 transition-colors disabled:opacity-50 flex justify-center items-center gap-2 shadow-md">
+                      {isGenerating ? <Loader2 size={18} className="animate-spin" /> : <Wand2 size={18} />} Injetar Dados
                     </button>
                   </div>
                   {generationError && <p className="text-red-400 text-xs font-bold text-center mt-1">{generationError}</p>}

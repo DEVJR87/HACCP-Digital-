@@ -1,5 +1,5 @@
 import { Outlet, Link, useLocation } from 'react-router-dom';
-import { Thermometer, Droplet, Package, ClipboardCheck, ShieldCheck, LayoutDashboard, Menu, Users, LogOut, FileSignature, CheckCircle2, Crown, Loader2, CreditCard, Settings } from 'lucide-react';
+import { Thermometer, Droplet, Package, ClipboardCheck, ShieldCheck, LayoutDashboard, Menu, Users, LogOut, FileSignature, CheckCircle2, Crown, Loader2, CreditCard, Settings, Wifi, WifiOff } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { cn } from '../lib/utils';
 import { useAuth } from '../contexts/AuthContext';
@@ -14,14 +14,28 @@ export default function Layout() {
   const [companyStatus, setCompanyStatus] = useState<any>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
 
+  // NOVO: Estado para monitorizar a ligação à base de dados
+  const [isOnline, setIsOnline] = useState(true);
+
   useEffect(() => {
+    // SENSOR DE LIGAÇÃO AO FIREBASE
+    const connectedRef = doc(db, '.info/connected');
+    const unsubConn = onSnapshot(connectedRef, (snap) => {
+      if (snap.data()?.connected === true) {
+        setIsOnline(true);
+      } else {
+        setIsOnline(false);
+      }
+    });
+
     if (companyId === 'master_junior') {
       setLoadingStatus(false);
-      return;
+      return () => unsubConn();
     }
-    if (!companyId) return;
+    
+    if (!companyId) return () => unsubConn();
 
-    const unsub = onSnapshot(doc(db, 'companies', companyId), (docSnap) => {
+    const unsubStatus = onSnapshot(doc(db, 'companies', companyId), (docSnap) => {
       if (docSnap.exists()) {
         setCompanyStatus(docSnap.data());
       } else {
@@ -29,196 +43,203 @@ export default function Layout() {
       }
       setLoadingStatus(false);
     });
-    return () => unsub();
+
+    return () => {
+      unsubConn();
+      unsubStatus();
+    };
   }, [companyId]);
 
   const navigation = [
     { name: 'Dashboard', href: '/', icon: LayoutDashboard },
     { name: 'Temperaturas', href: '/temperaturas', icon: Thermometer },
-    { name: 'Óleos', href: '/oleos', icon: Droplet },
+    { name: 'Óleos de Fritura', href: '/oleos', icon: Droplet },
     { name: 'Mercadorias', href: '/mercadorias', icon: Package },
-    { name: 'Higienização', href: '/limpezas', icon: ClipboardCheck },
-    { name: 'Docs Externos', href: '/pragas', icon: ShieldCheck },
+    { name: 'Limpezas', href: '/limpezas', icon: ClipboardCheck },
+    { name: 'Serviços Externos', href: '/pragas', icon: ShieldCheck },
     { name: 'Fichas Técnicas', href: '/fichas', icon: FileSignature },
-    { name: 'Equipa (PINs)', href: '/equipa', icon: Users },
-    { name: 'Configurações', href: '/configuracoes', icon: Settings },
+    { name: 'Equipa', href: '/equipa', icon: Users },
+    { name: 'Definições', href: '/configuracoes', icon: Settings },
   ];
 
-  // Adiciona o Botão de Painel Admin no Menu APENAS se for o CEO (master_junior)
-  const navItems = [...navigation];
-  if (companyId === 'master_junior') {
-    navItems.push({ name: 'Painel Admin', href: '/admin', icon: Crown });
-  }
+  // Adiciona o Painel Admin apenas se for o Boss
+  const navItems = companyId === 'master_junior' 
+    ? [...navigation, { name: 'Painel CEO', href: '/admin', icon: Crown }]
+    : navigation;
 
-  let isLocked = false;
-  if (companyId !== 'master_junior') {
-    if (!companyStatus) {
-      isLocked = true;
-    } else {
-      if (companyStatus.status === 'suspended') isLocked = true;
-      else if (companyStatus.status === 'trial') {
-        if (!companyStatus.trialEndsAt) isLocked = true;
-        else isLocked = new Date(companyStatus.trialEndsAt) < new Date();
-      }
-    }
-  }
+  const isExpired = companyStatus?.status === 'suspended' || 
+    (companyStatus?.status === 'trial' && companyStatus?.trialEndsAt && new Date(companyStatus.trialEndsAt) < new Date());
 
   if (loadingStatus) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <Loader2 className="animate-spin text-blue-600" size={48} />
-      </div>
-    );
-  }
-
-  // ECRÃ DE BLOQUEIO (PAYWALL)
-  if (isLocked) {
-    return (
-      <div className="min-h-screen bg-slate-900 flex flex-col items-center justify-center p-4 py-12 font-sans overflow-y-auto relative">
-        <div className="absolute top-4 right-4 sm:top-8 sm:right-8 z-20">
-           <button onClick={logout} className="flex items-center gap-2 text-white font-bold bg-white/10 hover:bg-white/20 px-4 py-2.5 rounded-xl border border-white/10 transition-colors shadow-lg">
-             <LogOut size={18} /> Sair da Conta
-           </button>
-        </div>
-
-        <div className="max-w-7xl w-full flex flex-col items-center mt-10">
-          <div className="w-20 h-20 bg-amber-400 rounded-3xl flex items-center justify-center mb-6 shadow-2xl shadow-amber-400/20">
-            <ShieldCheck size={40} className="text-slate-900" />
-          </div>
-          <h1 className="text-3xl md:text-5xl font-black text-white mb-4 text-center tracking-tight">O seu acesso expirou</h1>
-          <p className="text-slate-400 text-center max-w-xl mb-12 text-lg">Escolha o plano que melhor se adapta ao seu restaurante para continuar a automatizar o seu HACCP.</p>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 w-full mb-12">
-            <div className="bg-slate-800/80 border border-slate-700 p-6 rounded-3xl flex flex-col shadow-xl">
-              <h3 className="text-white font-bold text-lg mb-2">Mensal</h3>
-              <div className="flex items-baseline gap-1 mb-6"><span className="text-4xl font-black text-white">19€</span><span className="text-slate-400">/mês</span></div>
-              <ul className="space-y-3 mb-8 flex-1 text-slate-300 text-sm">
-                <li className="flex gap-3"><CheckCircle2 size={18} className="text-blue-400 shrink-0"/> Registos Ilimitados</li>
-                <li className="flex gap-3"><CheckCircle2 size={18} className="text-blue-400 shrink-0"/> Exportação PDF ASAE</li>
-              </ul>
-            </div>
-            <div className="bg-slate-800/80 border border-slate-700 p-6 rounded-3xl flex flex-col shadow-xl">
-              <h3 className="text-white font-bold text-lg mb-2">Trimestral</h3>
-              <div className="flex items-baseline gap-1 mb-6"><span className="text-4xl font-black text-white">57€</span><span className="text-slate-400">/trim</span></div>
-              <ul className="space-y-3 mb-8 flex-1 text-slate-300 text-sm">
-                <li className="flex gap-3"><CheckCircle2 size={18} className="text-blue-400 shrink-0"/> Registos Ilimitados</li>
-                <li className="flex gap-3"><CheckCircle2 size={18} className="text-blue-400 shrink-0"/> Exportação PDF ASAE</li>
-              </ul>
-            </div>
-            <div className="bg-white p-6 rounded-3xl flex flex-col relative ring-4 ring-blue-500 shadow-2xl transform lg:-translate-y-4">
-              <div className="absolute -top-4 left-1/2 -translate-x-1/2 bg-blue-600 text-white text-[10px] font-black px-4 py-1.5 rounded-full uppercase tracking-widest">O Mais Escolhido</div>
-              <h3 className="text-slate-900 font-bold text-lg mb-2 mt-2">Anual</h3>
-              <div className="flex items-baseline gap-1 mb-2"><span className="text-4xl font-black text-blue-600">190€</span><span className="text-slate-500">/ano</span></div>
-              <div className="text-[10px] bg-amber-100 text-amber-800 font-bold px-2 py-1 rounded mb-4 w-max">Oferta de 2 Meses</div>
-              <ul className="space-y-3 mb-8 flex-1 text-slate-700 text-sm">
-                <li className="flex gap-3 font-bold text-slate-900"><CheckCircle2 size={18} className="text-blue-600 shrink-0"/> Suporte Prioritário VIP</li>
-                <li className="flex gap-3"><CheckCircle2 size={18} className="text-blue-600 shrink-0"/> Registos Ilimitados</li>
-                <li className="flex gap-3"><CheckCircle2 size={18} className="text-blue-600 shrink-0"/> Exportação PDF ASAE</li>
-              </ul>
-            </div>
-            <div className="bg-slate-900 border border-amber-400/30 p-6 rounded-3xl flex flex-col shadow-2xl relative overflow-hidden">
-              <div className="absolute top-0 right-0 w-32 h-32 bg-amber-400/10 rounded-bl-full"></div>
-              <h3 className="text-amber-400 font-bold text-lg mb-2 flex items-center gap-2 relative z-10"><Crown size={18}/> Vitalício</h3>
-              <div className="flex items-baseline gap-1 mb-6 relative z-10"><span className="text-4xl font-black text-white">699€</span><span className="text-slate-400">/único</span></div>
-              <ul className="space-y-3 mb-8 flex-1 text-slate-300 text-sm relative z-10">
-                <li className="flex gap-3"><CheckCircle2 size={18} className="text-amber-400 shrink-0"/> Paga apenas uma vez</li>
-                <li className="flex gap-3"><CheckCircle2 size={18} className="text-amber-400 shrink-0"/> Atualizações Futuras</li>
-                <li className="flex gap-3"><CheckCircle2 size={18} className="text-amber-400 shrink-0"/> Sem Mensalidades</li>
-              </ul>
-            </div>
-          </div>
-
-          <div className="w-full max-w-3xl bg-white/5 border border-white/10 p-8 sm:p-10 rounded-[2.5rem] text-white relative overflow-hidden">
-            <div className="absolute top-0 left-0 w-2 bg-amber-400 h-full"></div>
-            <h3 className="text-xl font-bold text-amber-400 mb-6 flex items-center gap-3"><CreditCard /> Como ativar a sua conta Premium:</h3>
-            <ol className="space-y-4 text-slate-300 text-lg">
-              <li className="flex gap-3"><span className="font-black text-slate-500">1.</span> <span>Efetue o pagamento por <strong>MBWay</strong> para o número: <strong className="bg-white/10 px-4 py-1.5 rounded-lg border border-white/10 ml-2 tracking-widest text-white">964 634 672</strong></span></li>
-              <li className="flex gap-3"><span className="font-black text-slate-500">2.</span> <span>Envie o comprovativo pelo WhatsApp indicando o seu email: <strong className="bg-slate-800 border border-slate-700 px-2 py-1 rounded text-white">{currentUser?.email}</strong></span></li>
-              <li className="flex gap-3"><span className="font-black text-slate-500">3.</span> <span>A sua conta será desbloqueada em poucos minutos!</span></li>
-            </ol>
-          </div>
-          
-          <p className="mt-12 text-slate-500 font-bold text-xs tracking-widest uppercase text-center pb-8">Sistema desenvolvido por JuniorDev - Todos os direitos reservados.</p>
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+        <div className="text-center space-y-4">
+          <Loader2 className="animate-spin text-blue-500 mx-auto" size={48} />
+          <p className="text-slate-400 font-bold tracking-widest animate-pulse">A LIGAR AO SISTEMA...</p>
         </div>
       </div>
     );
   }
 
-  // APLICAÇÃO NORMAL
   return (
-    <div className="min-h-screen bg-slate-50 flex">
-      <aside className="hidden md:flex flex-col w-64 bg-slate-900 text-white">
-        <div className="p-4 text-xl font-bold border-b border-slate-800 flex items-center gap-2">
-          <ClipboardCheck className="text-blue-400" />
-          HACCP Digital
-        </div>
-        <nav className="flex-1 p-4 space-y-1 overflow-y-auto">
-          {navItems.map((item) => {
-            const isActive = location.pathname === item.href;
-            return (
-              <Link
-                key={item.name}
-                to={item.href}
-                className={cn(
-                  "flex items-center gap-3 px-3 py-2 rounded-md transition-colors",
-                  isActive ? "bg-blue-600 text-white" : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                )}
-              >
-                <item.icon size={20} />
-                {item.name}
-              </Link>
-            );
-          })}
-        </nav>
-        <div className="p-4 border-t border-slate-800 text-sm text-slate-400 flex flex-col gap-3">
-          <div>
-            <p className="font-medium text-slate-300">Gerência</p>
-            <p className="text-xs truncate">{currentUser?.email}</p>
+    <div className="flex min-h-screen bg-slate-50">
+      {/* SIDEBAR DESKTOP */}
+      <aside className="hidden md:flex md:w-72 md:flex-col fixed inset-y-0 z-50">
+        <div className="flex flex-col flex-grow bg-slate-900 overflow-y-auto border-r border-slate-800">
+          <div className="flex items-center gap-3 px-6 py-8">
+            <div className="bg-blue-600 p-2 rounded-xl shadow-lg shadow-blue-600/20">
+              <ClipboardCheck className="text-white" size={28} />
+            </div>
+            <span className="text-xl font-black text-white tracking-tight">HACCP <span className="text-blue-500">Digital</span></span>
           </div>
-          <button 
-            onClick={logout}
-            className="flex items-center gap-2 text-slate-400 hover:text-white transition-colors"
-          >
-            <LogOut size={16} /> Sair
-          </button>
+
+          {/* NOVO: INDICADOR DE STATUS PREMIUM NA SIDEBAR */}
+          <div className="px-6 mb-6">
+            <div className={cn(
+              "flex items-center gap-2 px-4 py-2.5 rounded-2xl border transition-all duration-500",
+              isOnline 
+                ? "bg-emerald-500/5 border-emerald-500/20 text-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.05)]" 
+                : "bg-orange-500/10 border-orange-500/30 text-orange-400 animate-pulse"
+            )}>
+              <div className="relative flex h-2 w-2">
+                <span className={cn(
+                  "animate-ping absolute inline-flex h-full w-full rounded-full opacity-75",
+                  isOnline ? "bg-emerald-400" : "bg-orange-400"
+                )}></span>
+                <span className={cn(
+                  "relative inline-flex rounded-full h-2 w-2",
+                  isOnline ? "bg-emerald-500" : "bg-orange-500"
+                )}></span>
+              </div>
+              <span className="text-[11px] font-black uppercase tracking-widest">
+                {isOnline ? 'Sincronizado' : 'Modo Offline'}
+              </span>
+              {isOnline ? <Wifi size={14} className="ml-auto opacity-50" /> : <WifiOff size={14} className="ml-auto" />}
+            </div>
+          </div>
+
+          <nav className="flex-1 px-4 space-y-1.5">
+            {navItems.map((item) => {
+              const isActive = location.pathname === item.href;
+              return (
+                <Link
+                  key={item.name}
+                  to={item.href}
+                  className={cn(
+                    "flex items-center gap-3 px-4 py-3 text-sm font-bold rounded-xl transition-all group",
+                    isActive
+                      ? "bg-blue-600 text-white shadow-lg shadow-blue-600/20 translate-x-1"
+                      : "text-slate-400 hover:bg-slate-800 hover:text-white"
+                  )}
+                >
+                  <item.icon size={20} className={cn(isActive ? "text-white" : "group-hover:text-blue-400 transition-colors")} />
+                  {item.name}
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="p-4 mt-auto border-t border-slate-800 bg-slate-950/50">
+            <div className="flex items-center gap-3 px-2 py-3 mb-4">
+              <div className="w-10 h-10 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-white font-bold">
+                {currentUser?.email?.charAt(0).toUpperCase()}
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-black text-white truncate">{currentUser?.email}</p>
+                <p className="text-[10px] text-slate-500 font-bold truncate">Empresa: {companyId}</p>
+              </div>
+            </div>
+            <button
+              onClick={logout}
+              className="flex items-center gap-3 w-full px-4 py-3 text-sm font-bold text-red-400 hover:bg-red-500/10 rounded-xl transition-all"
+            >
+              <LogOut size={20} /> Terminar Sessão
+            </button>
+          </div>
         </div>
       </aside>
 
-      <div className="flex-1 flex flex-col h-screen overflow-hidden">
-        <header className="md:hidden bg-slate-900 text-white p-4 flex justify-between items-center shrink-0">
-          <div className="font-bold flex items-center gap-2">
-            <ClipboardCheck className="text-blue-400" />
-            HACCP Digital
+      {/* MOBILE HEADER */}
+      <div className="flex-1 flex flex-col md:pl-72 min-h-screen">
+        <header className="md:hidden bg-slate-900 text-white p-4 flex justify-between items-center sticky top-0 z-[60] border-b border-slate-800 shadow-xl">
+          <div className="font-black flex items-center gap-2">
+            <ClipboardCheck className="text-blue-500" size={24} />
+            HACCP <span className="text-blue-500">Digital</span>
           </div>
-          <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}>
-            <Menu size={24} />
-          </button>
+          
+          <div className="flex items-center gap-4">
+            {/* INDICADOR STATUS MOBILE */}
+            <div className={cn(
+              "flex items-center gap-1.5 px-3 py-1 rounded-full border text-[9px] font-black uppercase tracking-tighter",
+              isOnline ? "border-emerald-500/30 text-emerald-400" : "border-orange-500/50 text-orange-400 animate-pulse"
+            )}>
+              <span className={cn("h-1.5 w-1.5 rounded-full", isOnline ? "bg-emerald-500" : "bg-orange-500")}></span>
+              {isOnline ? 'Online' : 'Offline'}
+            </div>
+
+            <button 
+              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+              className="p-2 hover:bg-slate-800 rounded-lg transition-colors"
+            >
+              <Menu size={28} />
+            </button>
+          </div>
         </header>
 
+        {/* MOBILE NAV */}
         {isMobileMenuOpen && (
-          <nav className="md:hidden bg-slate-800 text-white p-2 space-y-1 shrink-0">
-            {navItems.map((item) => (
-              <Link
-                key={item.name}
-                to={item.href}
-                onClick={() => setIsMobileMenuOpen(false)}
-                className="flex items-center gap-3 px-3 py-3 rounded-md hover:bg-slate-700"
-              >
-                <item.icon size={20} />
-                {item.name}
-              </Link>
-            ))}
-            <button 
-              onClick={logout}
-              className="flex items-center gap-3 px-3 py-3 rounded-md hover:bg-slate-700 w-full text-left text-red-400"
-            >
-              <LogOut size={20} /> Sair
-            </button>
-          </nav>
+          <div className="md:hidden fixed inset-0 z-[100] bg-slate-950 animate-in fade-in duration-300">
+            <div className="flex flex-col h-full">
+              <div className="flex justify-between items-center p-6 border-b border-slate-800">
+                <span className="text-xl font-black text-white">Menu Principal</span>
+                <button onClick={() => setIsMobileMenuOpen(false)} className="p-2 text-slate-400 hover:text-white"><X size={32}/></button>
+              </div>
+              <nav className="flex-1 overflow-y-auto p-4 space-y-2">
+                {navItems.map((item) => (
+                  <Link
+                    key={item.name}
+                    to={item.href}
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className={cn(
+                      "flex items-center gap-4 px-6 py-5 rounded-2xl text-lg font-bold transition-all",
+                      location.pathname === item.href ? "bg-blue-600 text-white shadow-xl shadow-blue-600/20" : "text-slate-400 hover:bg-slate-900"
+                    )}
+                  >
+                    <item.icon size={24} />
+                    {item.name}
+                  </Link>
+                ))}
+              </nav>
+              <div className="p-6 border-t border-slate-800">
+                <button onClick={logout} className="flex items-center gap-4 w-full px-6 py-5 rounded-2xl text-lg font-bold text-red-400 bg-red-500/5 transition-all"><LogOut size={24}/> Sair da Conta</button>
+              </div>
+            </div>
+          </div>
         )}
 
-        <main className="flex-1 p-4 md:p-8 overflow-y-auto">
-          <Outlet />
+        <main className="flex-1 p-4 sm:p-8 overflow-y-auto bg-[#f8fafc]">
+          {isExpired && companyId !== 'master_junior' && (
+            <div className="max-w-5xl mx-auto mb-8 animate-in slide-in-from-top-4 duration-500">
+              <div className="bg-gradient-to-r from-red-600 to-red-700 p-6 rounded-[2rem] shadow-2xl shadow-red-600/20 flex flex-col md:flex-row items-center justify-between gap-6 border border-red-500/30">
+                <div className="flex items-center gap-5">
+                  <div className="bg-white/20 p-4 rounded-2xl text-white shadow-inner">
+                    <CreditCard size={32} />
+                  </div>
+                  <div className="text-center md:text-left">
+                    <h2 className="text-white text-2xl font-black tracking-tight uppercase">Pagamento em Atraso</h2>
+                    <p className="text-red-100 font-medium opacity-90 mt-1">A sua subscrição expirou. O acesso às funções de registo e PDFs foi bloqueado.</p>
+                  </div>
+                </div>
+                <Link to="/configuracoes" className="bg-white text-red-600 hover:bg-red-50 px-8 py-4 rounded-2xl font-black shadow-lg transition-all transform hover:scale-105 active:scale-95 flex items-center gap-2 whitespace-nowrap">
+                  REATIVAR CONTA <ShieldCheck size={20}/>
+                </Link>
+              </div>
+            </div>
+          )}
+
+          <div className={cn("transition-all duration-500", isExpired && companyId !== 'master_junior' ? "pointer-events-none opacity-40 grayscale" : "opacity-100")}>
+            <Outlet />
+          </div>
         </main>
       </div>
     </div>

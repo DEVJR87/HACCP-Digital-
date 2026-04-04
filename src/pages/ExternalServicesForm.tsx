@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { Save, AlertCircle, Clock, CheckCircle2, Bug, Camera, FileText, Loader2, Image as ImageIcon, X, CalendarOff, Edit2, Trash2, FileDown, FileArchive, Link as LinkIcon, ExternalLink, Upload } from 'lucide-react';
-import { collection, addDoc, onSnapshot, query, where, doc, updateDoc, deleteDoc } from 'firebase/firestore'; // <-- Removemos o orderBy daqui
+import { Save, AlertCircle, Clock, CheckCircle2, Bug, Camera, FileText, Loader2, Image as ImageIcon, X, CalendarOff, Edit2, Trash2, FileDown, FileArchive, Link as LinkIcon, ExternalLink, Upload, Building } from 'lucide-react';
+import { collection, addDoc, onSnapshot, query, where, doc, updateDoc, deleteDoc } from 'firebase/firestore'; 
 import { db } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -46,6 +46,9 @@ export default function ExternalServicesForm() {
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // NOVO: MODAL DE APAGAR PREMIUM
+  const [logToDelete, setLogToDelete] = useState<ServiceRecord | null>(null);
+
   const serviceTypes = [
     'Controlo de Pragas',
     'Inspeção de Gás',
@@ -60,7 +63,6 @@ export default function ExternalServicesForm() {
   useEffect(() => {
     if (!companyId) return;
 
-    // PEDIMOS AO FIREBASE APENAS PARA FILTRAR A EMPRESA
     const q = query(
       collection(db, 'external_services'), 
       where('companyId', '==', companyId)
@@ -70,7 +72,6 @@ export default function ExternalServicesForm() {
       const recs: ServiceRecord[] = [];
       snapshot.forEach((doc) => recs.push({ id: doc.id, ...doc.data() } as ServiceRecord));
       
-      // E AQUI, A NOSSA APP FAZ A ORDENAÇÃO POR DATAS (Mais rápido e sem erros!)
       recs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
       
       setRecords(recs);
@@ -141,7 +142,7 @@ export default function ExternalServicesForm() {
 
     try {
       const payload = {
-        companyId: companyId, // <-- CARIMBO MANTIDO
+        companyId: companyId, 
         date: new Date(datetime).toISOString(),
         validUntil: validUntil ? new Date(validUntil).toISOString() : null,
         type: serviceType, company, observations,
@@ -152,10 +153,10 @@ export default function ExternalServicesForm() {
 
       if (editingId) {
         await updateDoc(doc(db, 'external_services', editingId), payload);
-        setSuccess('Documento atualizado!');
+        setSuccess('Documento atualizado com sucesso!');
       } else {
         await addDoc(collection(db, 'external_services'), payload);
-        setSuccess('Documento guardado!');
+        setSuccess('Documento guardado com sucesso!');
       }
       resetForm();
       setTimeout(() => setSuccess(''), 3000);
@@ -174,13 +175,13 @@ export default function ExternalServicesForm() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleDelete = async (id: string) => {
-    if (window.confirm('Tem a certeza que deseja apagar este certificado? Esta ação é irreversível.')) {
-      try {
-        await deleteDoc(doc(db, 'external_services', id));
-      } catch (err) {
-        console.error('Erro ao apagar', err);
-      }
+  const confirmDelete = async () => {
+    if (!logToDelete) return;
+    try {
+      await deleteDoc(doc(db, 'external_services', logToDelete.id));
+      setLogToDelete(null);
+    } catch (err) {
+      console.error('Erro ao apagar', err);
     }
   };
 
@@ -192,140 +193,182 @@ export default function ExternalServicesForm() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto pb-12">
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-slate-900">Serviços Externos e Certificados</h1>
-        <p className="text-slate-500">Registe visitas e anexe ficheiros ZIP, PDF ou Links do Drive.</p>
-      </div>
-
-      {selectedImage && (
-        <div className="fixed inset-0 bg-slate-900/90 flex items-center justify-center z-50 p-4" onClick={() => setSelectedImage(null)}>
-          <div className="relative max-w-3xl w-full">
-            <button className="absolute -top-10 right-0 text-white"><X size={32} /></button>
-            <img src={selectedImage} className="w-full h-auto rounded-lg shadow-2xl" />
+    <div className="max-w-5xl mx-auto pb-12 relative">
+      
+      {/* MODAL APAGAR PREMIUM */}
+      {logToDelete && (
+        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-[100] p-4 animate-in fade-in">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-8 text-center border border-slate-100 relative overflow-hidden">
+            <div className="w-20 h-20 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-6 shadow-inner relative z-10"><Trash2 size={40} /></div>
+            <h3 className="text-2xl font-black text-slate-900 mb-3 relative z-10">Apagar Registo?</h3>
+            <p className="text-slate-500 mb-8 font-medium relative z-10">Tem a certeza absoluta? O certificado da empresa <strong>{logToDelete.company}</strong> será removido permanentemente.</p>
+            <div className="flex gap-3 relative z-10">
+              <button onClick={() => setLogToDelete(null)} className="flex-1 py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition-colors">Cancelar</button>
+              <button onClick={confirmDelete} className="flex-1 py-3.5 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-colors shadow-lg shadow-red-600/30">Sim, Apagar</button>
+            </div>
           </div>
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-6 mb-10">
-        <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-6">
-          <h2 className="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2 border-b pb-2">
-            <FileText className="text-indigo-500" /> {editingId ? 'Editar Documento' : 'Detalhes do Serviço'}
-          </h2>
+      {/* MODAL DE IMAGEM */}
+      {selectedImage && (
+        <div className="fixed inset-0 bg-slate-900/90 backdrop-blur-sm flex items-center justify-center z-50 p-4" onClick={() => setSelectedImage(null)}>
+          <div className="relative max-w-4xl w-full">
+            <button className="absolute -top-12 right-0 text-white hover:text-red-400 p-2 transition-colors"><X size={32} /></button>
+            <img src={selectedImage} className="w-full h-auto max-h-[85vh] object-contain rounded-2xl shadow-2xl" />
+          </div>
+        </div>
+      )}
+
+      {/* CABEÇALHO */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 mb-8">
+        <div>
+          <h1 className="text-3xl font-black text-slate-900 flex items-center gap-3 tracking-tight"><Bug className="text-indigo-500" size={36}/> Serviços Externos</h1>
+          <p className="text-slate-500 mt-2 text-lg font-medium">Registe visitas e anexe os certificados ou relatórios técnicos.</p>
+        </div>
+      </div>
+
+      <form onSubmit={handleSubmit} className="space-y-6 mb-12">
+        <div className={`bg-white rounded-[2rem] shadow-lg border border-slate-100 overflow-hidden transition-all duration-300 ${editingId ? 'ring-4 ring-indigo-500/20' : ''}`}>
           
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-            <div><label className="block text-sm font-medium text-slate-700 mb-1">Data Visita *</label>
-            <input type="datetime-local" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" value={datetime} onChange={(e) => setDatetime(e.target.value)} /></div>
-            <div><label className="block text-sm font-medium text-slate-700 mb-1 flex items-center gap-2"><CalendarOff size={16} className="text-orange-400" /> Válido Até (Alerta)</label>
-            <input type="date" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} /></div>
-            <div><label className="block text-sm font-medium text-slate-700 mb-1">Serviço *</label>
-            <select className="w-full p-3 border rounded-lg bg-slate-50 font-bold focus:ring-2 focus:ring-indigo-500 outline-none" value={serviceType} onChange={(e) => setServiceType(e.target.value)}>
-              {serviceTypes.map(t => <option key={t} value={t}>{t}</option>)}
-            </select></div>
+          <div className="p-6 sm:p-8 bg-gradient-to-r from-indigo-600 to-blue-500 flex justify-between items-center">
+            <h2 className="text-xl font-bold text-white flex items-center gap-3">
+              <FileText size={24} /> {editingId ? 'Editar Documento' : 'Detalhes da Visita / Serviço'}
+            </h2>
+            {editingId && (
+              <button type="button" onClick={resetForm} className="text-sm font-bold text-indigo-900 hover:text-red-700 flex items-center gap-1 bg-white/90 hover:bg-white px-3 py-1.5 rounded-lg shadow-sm transition-colors">
+                <X size={16} /> Cancelar Edição
+              </button>
+            )}
           </div>
-
-          <div className="mb-4"><label className="block text-sm font-medium text-slate-700 mb-1">Empresa Prestadora *</label>
-          <input type="text" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" value={company} onChange={(e) => setCompany(e.target.value)} /></div>
-
-          <div className="mb-4">
-            <label className="block text-sm font-medium text-slate-700 mb-1">Observações (Opcional)</label>
-            <input type="text" className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" value={observations} onChange={(e) => setObservations(e.target.value)} />
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-6">
-            <div className="p-4 border-2 border-dashed border-indigo-200 rounded-xl bg-indigo-50/50 flex flex-col justify-center">
-              <label className="block text-sm font-bold text-indigo-900 mb-3 flex items-center gap-2">
-                <Upload className="text-indigo-600" /> Anexo Leve (&lt; 800KB)
-              </label>
-              
-              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-                <label className="cursor-pointer bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2.5 rounded-lg text-sm font-bold transition-colors shadow-sm flex items-center gap-2">
-                  <Upload size={18} /> {fileData ? 'Substituir' : 'Escolher ZIP/PDF/Foto'}
-                  <input type="file" accept="image/*,application/pdf,.zip,application/zip" capture="environment" className="hidden" onChange={handleFileUpload} ref={fileInputRef} />
-                </label>
-                
-                {fileData && (
-                  <div className="flex items-center gap-2 bg-white p-2 rounded-lg border border-indigo-100 shadow-sm">
-                    {fileType === 'image' ? <ImageIcon size={20} className="text-emerald-600"/> : fileType === 'zip' ? <FileArchive size={20} className="text-amber-600"/> : <FileText size={20} className="text-red-600"/>}
-                    <span className="text-xs text-emerald-600 font-bold whitespace-nowrap">Anexado!</span>
-                    <button type="button" onClick={() => {setFileData(null); setFileType(null); if(fileInputRef.current) fileInputRef.current.value = '';}} className="p-1 text-slate-400 hover:text-red-500"><X size={16}/></button>
-                  </div>
-                )}
+          
+          <div className="p-6 sm:p-8">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-2 flex items-center gap-2"><Clock size={16} className="text-slate-400"/> Data Visita *</label>
+                <input type="datetime-local" className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none font-bold text-slate-700 bg-slate-50 shadow-inner" value={datetime} onChange={(e) => setDatetime(e.target.value)} />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-2 flex items-center gap-2"><CalendarOff size={16} className="text-orange-500" /> Válido Até (Alerta)</label>
+                <input type="date" className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none font-bold text-slate-700 bg-slate-50 shadow-inner" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-2">Tipo de Serviço *</label>
+                <select className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none font-bold text-slate-800 bg-white shadow-sm" value={serviceType} onChange={(e) => setServiceType(e.target.value)}>
+                  {serviceTypes.map(t => <option key={t} value={t}>{t}</option>)}
+                </select>
               </div>
             </div>
 
-            <div className="p-4 border-2 border-slate-200 rounded-xl bg-slate-50 flex flex-col justify-center">
-              <label className="block text-sm font-bold text-slate-700 mb-2 flex items-center gap-2">
-                <LinkIcon size={18} className="text-blue-500" /> Link da Nuvem (&gt; 800KB)
-              </label>
-              <input type="url" placeholder="Ex: Link do Google Drive" className="w-full p-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm" value={externalLink} onChange={(e) => setExternalLink(e.target.value)} />
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-2 flex items-center gap-2"><Building size={16} className="text-slate-400"/> Empresa Prestadora *</label>
+                <input type="text" placeholder="Ex: Rentokil, Iberdrola..." className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none font-bold text-slate-800 bg-slate-50" value={company} onChange={(e) => setCompany(e.target.value)} />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-2">Observações (Opcional)</label>
+                <input type="text" placeholder="Notas sobre a intervenção" className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none font-medium text-slate-800 bg-slate-50" value={observations} onChange={(e) => setObservations(e.target.value)} />
+              </div>
             </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-8 pt-6 border-t border-slate-100">
+              <div className="p-5 border-2 border-dashed border-indigo-200 rounded-2xl bg-indigo-50/50 flex flex-col justify-center transition-colors hover:border-indigo-400 group">
+                <label className="block text-sm font-bold text-indigo-900 mb-3 flex items-center gap-2">
+                  <Upload className="text-indigo-600" /> Anexo Leve (&lt; 800KB)
+                </label>
+                
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                  <label className="cursor-pointer bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-3 rounded-xl text-sm font-bold transition-all shadow-md hover:shadow-lg flex items-center gap-2 transform group-hover:-translate-y-0.5">
+                    <Upload size={18} /> {fileData ? 'Substituir Ficheiro' : 'Escolher ZIP/PDF/Foto'}
+                    <input type="file" accept="image/*,application/pdf,.zip,application/zip" capture="environment" className="hidden" onChange={handleFileUpload} ref={fileInputRef} />
+                  </label>
+                  
+                  {fileData && (
+                    <div className="flex items-center gap-2 bg-white px-4 py-3 rounded-xl border border-indigo-100 shadow-sm">
+                      {fileType === 'image' ? <ImageIcon size={20} className="text-emerald-600"/> : fileType === 'zip' ? <FileArchive size={20} className="text-amber-600"/> : <FileText size={20} className="text-red-600"/>}
+                      <span className="text-xs text-emerald-600 font-bold whitespace-nowrap">Anexado!</span>
+                      <button type="button" onClick={() => {setFileData(null); setFileType(null); if(fileInputRef.current) fileInputRef.current.value = '';}} className="p-1.5 bg-red-50 text-red-400 hover:text-red-600 hover:bg-red-100 rounded-lg transition-colors ml-1"><X size={16}/></button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-5 border-2 border-slate-200 rounded-2xl bg-slate-50 flex flex-col justify-center">
+                <label className="block text-sm font-bold text-slate-700 mb-2 flex items-center gap-2">
+                  <LinkIcon size={18} className="text-blue-500" /> Link da Nuvem (&gt; 800KB)
+                </label>
+                <input type="url" placeholder="Ex: Link do Google Drive, OneDrive..." className="w-full p-3.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm shadow-inner" value={externalLink} onChange={(e) => setExternalLink(e.target.value)} />
+              </div>
+            </div>
+          </div>
+          
+          <div className="p-6 bg-slate-50 border-t border-slate-100 flex justify-end gap-3">
+            {editingId && <button type="button" onClick={resetForm} className="px-8 py-3.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl font-bold transition-colors">Cancelar</button>}
+            <button type="submit" disabled={isSubmitting} className="px-10 py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-black rounded-xl disabled:opacity-50 transition-all shadow-[0_0_20px_rgba(79,70,229,0.4)] transform hover:-translate-y-1 flex items-center gap-2">
+              {isSubmitting ? <Loader2 className="animate-spin" /> : <Save size={20} />} {editingId ? 'Atualizar Documento' : 'Guardar Documento'}
+            </button>
           </div>
         </div>
 
-        {error && <div className="p-4 bg-red-50 text-red-700 rounded-lg text-sm font-bold flex items-center gap-2"><AlertCircle size={20}/>{error}</div>}
-        {success && <div className="p-4 bg-emerald-50 text-emerald-700 rounded-lg text-sm font-bold flex items-center gap-2"><CheckCircle2 size={20}/>{success}</div>}
-
-        <div className="flex justify-end gap-3">
-          {editingId && <button type="button" onClick={resetForm} className="px-6 py-3 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-lg font-bold transition-colors">Cancelar</button>}
-          <button type="submit" disabled={isSubmitting} className="px-8 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg disabled:opacity-50 transition-colors flex items-center gap-2">
-            {isSubmitting ? <Loader2 className="animate-spin" /> : <Save size={20} />} {editingId ? 'Atualizar' : 'Guardar'}
-          </button>
-        </div>
+        {error && <div className="p-5 bg-red-50 border border-red-100 text-red-700 rounded-2xl text-sm font-bold flex items-center gap-3 shadow-sm"><AlertCircle size={24}/><p>{error}</p></div>}
+        {success && <div className="p-5 bg-emerald-50 border border-emerald-100 text-emerald-700 rounded-2xl text-sm font-bold flex items-center gap-3 shadow-sm"><CheckCircle2 size={24}/><p>{success}</p></div>}
       </form>
 
+      {/* ARQUIVO DIGITAL (HISTÓRICO) */}
       <div>
-        <h2 className="text-xl font-bold text-slate-900 mb-4 flex items-center gap-2"><Bug className="text-slate-700"/> Arquivo Digital</h2>
+        <h2 className="text-2xl font-black text-slate-900 mb-6 flex items-center gap-3"><FileText className="text-slate-400" size={28}/> Arquivo Digital</h2>
         {isLoading ? (
-          <div className="text-center p-8 text-slate-500 flex justify-center"><Loader2 className="animate-spin" /></div>
+          <div className="text-center p-12 text-slate-500 flex justify-center"><Loader2 className="animate-spin" size={40}/></div>
         ) : records.length === 0 ? (
-          <div className="bg-white p-8 text-center rounded-xl border border-slate-100 text-slate-500">Ainda não tem certificados guardados.</div>
+          <div className="bg-white p-12 text-center rounded-[2rem] border border-slate-100 text-slate-500 font-medium">Ainda não tem certificados guardados no sistema.</div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {records.map(rec => {
               const isExpired = rec.validUntil && new Date(rec.validUntil) < new Date();
               const isZip = rec.fileType === 'zip' || rec.image?.startsWith('data:application/zip');
               const isPdf = rec.fileType === 'pdf' || rec.image?.startsWith('data:application/pdf');
 
               return (
-                <div key={rec.id} className={`bg-white p-5 rounded-xl border shadow-sm flex flex-col ${isExpired ? 'border-red-300 bg-red-50' : 'border-slate-200'}`}>
+                <div key={rec.id} className={`bg-white p-6 rounded-2xl border shadow-sm hover:shadow-md transition-all flex flex-col group relative overflow-hidden ${isExpired ? 'border-red-300 ring-1 ring-red-500/10' : 'border-slate-200'}`}>
+                  {isExpired && <div className="absolute top-0 right-0 bg-red-500 text-white text-[10px] font-black px-3 py-1 rounded-bl-xl tracking-widest uppercase shadow-sm">Caducado</div>}
                   
-                  <div className="flex justify-between items-start mb-2">
-                    <span className="bg-indigo-100 text-indigo-800 text-xs font-bold px-2.5 py-1 rounded-full">{rec.type}</span>
-                    <div className="flex items-center gap-2">
-                      <button onClick={() => handleEdit(rec)} className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded transition-colors" title="Editar"><Edit2 size={16}/></button>
-                      <button onClick={() => handleDelete(rec.id)} className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors" title="Apagar"><Trash2 size={16}/></button>
+                  <div className="flex justify-between items-start mb-3">
+                    <span className="bg-indigo-50 text-indigo-700 text-xs font-black px-3 py-1.5 rounded-lg border border-indigo-100">{rec.type}</span>
+                    <div className="flex items-center gap-1 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity">
+                      <button onClick={() => handleEdit(rec)} className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors" title="Editar"><Edit2 size={16}/></button>
+                      <button onClick={() => setLogToDelete(rec)} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Apagar"><Trash2 size={16}/></button>
                     </div>
                   </div>
                   
-                  <div className="text-xs text-slate-500 font-medium mb-3 border-b pb-2">
-                    Registado a: {new Date(rec.date).toLocaleDateString('pt-PT')}
+                  <div className="text-[11px] text-slate-400 font-bold mb-3 uppercase tracking-widest">
+                    Visita: {new Date(rec.date).toLocaleDateString('pt-PT')}
                   </div>
 
-                  <h3 className="font-bold text-slate-800 mb-1">{rec.company}</h3>
+                  <h3 className="font-black text-slate-800 text-lg mb-1 leading-tight group-hover:text-indigo-700 transition-colors">{rec.company}</h3>
                   
                   {rec.validUntil && (
-                    <p className={`text-sm font-bold mb-2 ${isExpired ? 'text-red-600' : 'text-emerald-600'}`}>
-                      {isExpired ? '⚠️ Expirado desde:' : '✓ Válido até:'} {new Date(rec.validUntil).toLocaleDateString('pt-PT')}
+                    <p className={`text-sm font-bold mb-3 flex items-center gap-1.5 ${isExpired ? 'text-red-600' : 'text-emerald-600'}`}>
+                      {isExpired ? <AlertCircle size={16}/> : <CheckCircle2 size={16}/>}
+                      {isExpired ? 'Expirou a:' : 'Válido até:'} {new Date(rec.validUntil).toLocaleDateString('pt-PT')}
                     </p>
                   )}
-                  {rec.observations && <p className="text-sm text-slate-600 mb-4 line-clamp-2">Obs: {rec.observations}</p>}
+                  {rec.observations && <p className="text-sm text-slate-500 mb-5 font-medium bg-slate-50 p-3 rounded-xl border border-slate-100 italic line-clamp-3">"{rec.observations}"</p>}
                   
-                  <div className="mt-auto space-y-2 pt-2">
+                  <div className="mt-auto space-y-2 pt-4 border-t border-slate-100">
                     {rec.image && (
                       <button onClick={() => (isZip || isPdf) ? downloadFile(rec.image!, rec.company, isZip ? 'zip' : 'pdf') : setSelectedImage(rec.image)} 
-                        className={`w-full py-2.5 rounded-lg text-sm font-bold border flex justify-center items-center gap-2 transition-colors ${isZip ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200' : isPdf ? 'bg-red-50 hover:bg-red-100 text-red-700 border-red-200' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'}`}>
-                        {isZip ? <FileArchive size={16}/> : isPdf ? <FileDown size={16}/> : <ImageIcon size={16}/>} 
-                        {isZip ? 'Descarregar ZIP' : isPdf ? 'Descarregar PDF' : 'Ver Fotografia'}
+                        className={`w-full py-3 rounded-xl text-sm font-bold border flex justify-center items-center gap-2 transition-all hover:shadow-sm ${isZip ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200' : isPdf ? 'bg-red-50 hover:bg-red-100 text-red-700 border-red-200' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'}`}>
+                        {isZip ? <FileArchive size={18}/> : isPdf ? <FileDown size={18}/> : <ImageIcon size={18}/>} 
+                        {isZip ? 'Descarregar ZIP' : isPdf ? 'Descarregar PDF' : 'Ver Documento (Foto)'}
                       </button>
                     )}
                     {rec.externalLink && (
-                      <a href={rec.externalLink} target="_blank" rel="noopener noreferrer" className="w-full py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-sm font-bold border border-blue-200 flex justify-center items-center gap-2 transition-colors">
-                        <ExternalLink size={16}/> Abrir Link da Nuvem
+                      <a href={rec.externalLink} target="_blank" rel="noopener noreferrer" className="w-full py-3 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-xl text-sm font-bold border border-blue-200 flex justify-center items-center gap-2 transition-all hover:shadow-sm">
+                        <ExternalLink size={18}/> Abrir Link Externo
                       </a>
                     )}
                     {!rec.image && !rec.externalLink && (
-                      <div className="w-full text-center py-2.5 text-sm text-slate-400 bg-slate-50 rounded-lg border border-slate-100 border-dashed">Sem documento anexado</div>
+                      <div className="w-full text-center py-3 text-sm font-medium text-slate-400 bg-slate-50 rounded-xl border border-slate-100 border-dashed">Sem anexo</div>
                     )}
                   </div>
                 </div>
@@ -334,6 +377,7 @@ export default function ExternalServicesForm() {
           </div>
         )}
       </div>
+
     </div>
   );
 }

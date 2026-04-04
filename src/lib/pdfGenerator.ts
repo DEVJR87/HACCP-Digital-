@@ -39,7 +39,11 @@ export const generateHACCPReportCombined = async (month: Date, temperatureLogs: 
   doc.text(`Estabelecimento: ${companyName}`, 14, 36);
 
   const groupedLogs: { [key: string]: any[] } = {};
-  temperatureLogs.forEach(log => {
+  
+  // BLOQUEIO DE SEGURANÇA: Ignorar qualquer registo antigo que seja uma "Fritadeira"
+  const validLogs = temperatureLogs.filter(log => !log.equipment.toLowerCase().includes('fritadeira'));
+
+  validLogs.forEach(log => {
     if (!groupedLogs[log.equipment]) groupedLogs[log.equipment] = [];
     groupedLogs[log.equipment].push(log);
   });
@@ -97,6 +101,9 @@ export const generateHACCPReportCombined = async (month: Date, temperatureLogs: 
 // OPÇÃO 2: PDF DE APENAS UM EQUIPAMENTO ESPECÍFICO (TEMPERATURAS)
 // ------------------------------------------------------------------
 export const generateHACCPReportSingleEquipment = async (month: Date, temperatureLogs: any[], equipmentName: string) => {
+  // BLOQUEIO DE SEGURANÇA: Se o equipamento pedido for uma Fritadeira, cancela a geração
+  if (equipmentName.toLowerCase().includes('fritadeira')) return;
+
   const { default: jsPDF } = await import('jspdf');
   const { default: autoTable } = await import('jspdf-autotable');
 
@@ -315,4 +322,102 @@ export const generateHACCPReportCleaning = async (month: Date, cleaningLogs: any
 
   const safeName = reportName.replace(/[^a-zA-Z0-9 -]/g, '').trim();
   doc.save(`HACCP_Limpeza_${safeName}_${format(month, 'MM_yyyy')}.pdf`);
+};
+
+// ------------------------------------------------------------------
+// NOVA OPÇÃO 6: DECLARAÇÃO DE ALERGÉNIOS (SAAS)
+// ------------------------------------------------------------------
+export const generateAllergensReport = async (allergenItems: any[]) => {
+  const { default: jsPDF } = await import('jspdf');
+  const { default: autoTable } = await import('jspdf-autotable');
+
+  const companyName = await getCompanyName(allergenItems);
+  const doc = new jsPDF();
+
+  doc.setFontSize(20);
+  doc.setFont("helvetica", "bold");
+  doc.text('Declaração de Alergénios', 14, 22);
+  
+  doc.setFontSize(11);
+  doc.setFont("helvetica", "normal");
+  doc.text(`Estabelecimento: ${companyName}`, 14, 30);
+  doc.text(`Data de atualização: ${format(new Date(), 'dd/MM/yyyy')}`, 14, 36);
+
+  const tableColumn = ["Categoria", "Prato / Produto", "Descrição e Ingredientes", "Alergénios"];
+  
+  // Agrupar por categoria para ficar bonito
+  const categoriesOrder = ['Entradas / Couvert', 'Pratos Principais', 'Acompanhamentos', 'Sobremesas', 'Bebidas', 'Outros'];
+  
+  allergenItems.sort((a, b) => {
+    const catA = categoriesOrder.indexOf(a.category);
+    const catB = categoriesOrder.indexOf(b.category);
+    if (catA !== catB) return catA - catB;
+    return a.dishName.localeCompare(b.dishName);
+  });
+
+  const tableRows = allergenItems.map(item => [
+    item.category || '-',
+    item.dishName || '-',
+    item.ingredients || '-',
+    (item.allergens || []).sort((a: number, b: number) => a - b).join(', ') || 'Nenhum'
+  ]);
+
+  autoTable(doc, {
+    startY: 45,
+    head: [tableColumn],
+    body: tableRows,
+    theme: 'grid',
+    headStyles: { fillColor: [239, 68, 68] }, 
+    styles: { fontSize: 9 },
+    alternateRowStyles: { fillColor: [254, 242, 242] }
+  });
+
+  let finalY = (doc as any).lastAutoTable.finalY + 15;
+  
+  if (finalY > 220) { 
+    doc.addPage(); 
+    finalY = 20; 
+  }
+  
+  // LEGENDA OBRIGATÓRIA DA LEI DA UE
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(10);
+  doc.setTextColor(239, 68, 68);
+  doc.text('Legenda Oficial de Alergénios (Regulamento UE 1169/2011):', 14, finalY);
+  
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  doc.setTextColor(100, 100, 100);
+  
+  const legendLeft = [
+    "1 - Cereais que contêm glúten", 
+    "2 - Crustáceos e produtos à base de crustáceos", 
+    "3 - Ovos e produtos à base de ovos", 
+    "4 - Peixes e produtos à base de peixe", 
+    "5 - Amendoins e produtos à base de amendoins", 
+    "6 - Soja e produtos à base de soja", 
+    "7 - Leite e produtos à base de leite (incluindo lactose)"
+  ];
+  
+  const legendRight = [
+    "8 - Frutos de casca rija (amêndoas, avelãs, nozes...)",
+    "9 - Aipo e produtos à base de aipo", 
+    "10 - Mostarda e produtos à base de mostarda", 
+    "11 - Sementes de sésamo e produtos", 
+    "12 - Dióxido de enxofre e sulfitos",
+    "13 - Tremoço e produtos à base de tremoço", 
+    "14 - Moluscos e produtos à base de moluscos"
+  ];
+  
+  let legY = finalY + 8;
+  for(let i=0; i<7; i++) {
+     doc.text(legendLeft[i], 14, legY + (i*6));
+     doc.text(legendRight[i], 110, legY + (i*6));
+  }
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7);
+  doc.text('Aviso aos consumidores: Se for alérgico ou intolerante a alguma substância, informe os nossos colaboradores antes de efetuar o pedido.', 14, legY + 45);
+
+  doc.save(`Ficha_Alergenios_${companyName.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`);
 };
