@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Save, AlertCircle, Clock, UserCircle, KeyRound, CheckCircle2, ClipboardCheck, Loader2, CalendarDays, FileDown, Plus, XCircle, Edit2, Trash2, X } from 'lucide-react';
-import { collection, addDoc, onSnapshot, query, where, getDocs, doc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { collection, addDoc, onSnapshot, query, where, getDocs, doc, updateDoc, deleteDoc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { logAudit } from '../lib/auditLogger';
 import { generateHACCPReportCleaning } from '../lib/pdfGenerator';
 import { startOfMonth, endOfMonth } from 'date-fns';
 import { useAuth } from '../contexts/AuthContext';
@@ -18,7 +19,7 @@ const getCurrentMonthYYYYMM = () => {
 };
 
 export default function CleaningForm() {
-  const { companyId } = useAuth();
+  const { companyId, currentUser } = useAuth();
 
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -26,7 +27,7 @@ export default function CleaningForm() {
   const [editingId, setEditingId] = useState<string | null>(null);
   
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
-  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [logToDelete, setLogToDelete] = useState<any | null>(null);
   
   const [datetime, setDatetime] = useState(getCurrentDateTimeLocal());
   const [area, setArea] = useState('WC Homens');
@@ -166,15 +167,24 @@ export default function CleaningForm() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const confirmDelete = (id: string) => {
-    setDeleteId(id);
+  const confirmDelete = (log: any) => {
+    setLogToDelete(log);
     setDeleteModalOpen(true);
   };
 
   const executeDelete = async () => {
-    if (!deleteId) return;
+    if (!logToDelete) return;
     try {
-      await deleteDoc(doc(db, 'cleaning_logs', deleteId));
+      await deleteDoc(doc(db, 'cleaning_logs', logToDelete.id));
+      await logAudit(
+        companyId!,
+        currentUser?.email || 'Administrador',
+        'Limpezas',
+        'APAGOU',
+        `Registo de limpeza em ${logToDelete.area} feito por ${logToDelete.staffName}`,
+        logToDelete,
+        null
+      );
       setSuccess('Registo apagado com sucesso!');
       await fetchTodayStatus();
       setTimeout(() => setSuccess(''), 3000);
@@ -182,7 +192,7 @@ export default function CleaningForm() {
       setError('Erro ao apagar o registo.');
     } finally {
       setDeleteModalOpen(false);
-      setDeleteId(null);
+      setLogToDelete(null);
     }
   };
 
@@ -210,7 +220,19 @@ export default function CleaningForm() {
     if (!datetime || !hasAnyTask || !staffId || !pin) { setError('Por favor, selecione ou escreva pelo menos uma tarefa, escolha o seu nome e insira o PIN.'); return; }
     
     const selectedStaff = staffList.find(s => s.id === staffId);
-    if (!selectedStaff || selectedStaff.pin !== pin) { setError('PIN incorreto.'); return; }
+    if (!selectedStaff) { setError('Selecione um funcionário.'); return; }
+
+    let isPinCorrect = false;
+    if (selectedStaff.pin) {
+      isPinCorrect = (selectedStaff.pin === pin);
+    } else {
+      const authDoc = await getDoc(doc(db, 'staff', staffId, 'private', 'auth'));
+      if (authDoc.exists() && authDoc.data().pin === pin) {
+        isPinCorrect = true;
+      }
+    }
+
+    if (!isPinCorrect) { setError('PIN incorreto.'); return; }
 
     setIsSubmitting(true);
     try {
@@ -228,6 +250,15 @@ export default function CleaningForm() {
 
       if (editingId) {
         await updateDoc(doc(db, 'cleaning_logs', editingId), payload);
+        await logAudit(
+          companyId!,
+          currentUser?.email || 'Administrador',
+          'Limpezas',
+          'EDITOU',
+          `Alterou registo de limpeza em ${area}`,
+          { id: editingId, area, tasks: finalTasks, staffName: selectedStaff.name },
+          payload
+        );
         setSuccess(`Registo atualizado com sucesso!`);
       } else {
         await addDoc(collection(db, 'cleaning_logs'), payload);
@@ -315,7 +346,7 @@ export default function CleaningForm() {
                           </p>
                           <div className="flex items-center gap-1 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity">
                             <button onClick={() => handleEdit(l, areaName)} className="p-1.5 text-slate-400 hover:text-purple-600 hover:bg-purple-100 rounded-lg transition-colors" title="Corrigir"><Edit2 size={14}/></button>
-                            <button onClick={() => confirmDelete(l.id)} className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-100 rounded-lg transition-colors" title="Apagar"><Trash2 size={14}/></button>
+                            <button onClick={() => confirmDelete({ ...l, area: areaName })} className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-100 rounded-lg transition-colors" title="Apagar"><Trash2 size={14}/></button>
                           </div>
                         </div>
                         <p className="text-xs text-slate-500 font-medium ml-5 mt-1.5 line-clamp-2" title={l.tasks.join(', ')}>
@@ -404,7 +435,16 @@ export default function CleaningForm() {
             </div>
             <div>
               <label className="block text-sm font-bold text-slate-700 mb-2 flex items-center gap-1.5"><KeyRound size={16} className="text-slate-400"/> PIN *</label>
-              <input type="password" maxLength={4} className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-purple-500 outline-none font-mono tracking-widest text-center text-lg shadow-inner bg-slate-50" placeholder="••••" value={pin} onChange={(e) => setPin(e.target.value)} />
+              <input 
+                type="password" 
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={4} 
+                className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-purple-500 outline-none font-mono tracking-widest text-center text-lg shadow-inner bg-slate-50" 
+                placeholder="••••" 
+                value={pin} 
+                onChange={(e) => setPin(e.target.value)} 
+              />
             </div>
           </div>
           

@@ -1,6 +1,6 @@
 import { Thermometer, Droplet, Package, ClipboardCheck, AlertTriangle, Loader2, AlertCircle, Files, X, Wand2, Trash2, ShieldCheck, Clock, CheckCircle2, CalendarOff, KeyRound, UserCircle, Save, Search, Database, ArrowRight, CreditCard, Crown, ChevronLeft } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { collection, query, where, getDocs, addDoc, deleteDoc, doc, orderBy, limit, updateDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { generateHACCPReportCombined, generateHACCPReportSingleEquipment, generateHACCPReportOils } from '../lib/pdfGenerator';
@@ -303,7 +303,7 @@ export default function Dashboard() {
       if (startD > endD) throw new Error("A data de início não pode ser superior à data de fim.");
 
       const staffSnap = await getDocs(query(collection(db, 'staff'), where('companyId', '==', companyId)));
-      const staffList = staffSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+      const staffList = staffSnap.docs.map(d => ({ id: d.id, ...(d.data() as any) }));
       if (staffList.length === 0) throw new Error("Crie pelo menos um funcionário.");
 
       const eqSnap = await getDocs(query(collection(db, 'equipments'), where('companyId', '==', companyId)));
@@ -657,7 +657,16 @@ export default function Dashboard() {
                 </div>
                 <div>
                   <label className="block text-sm font-bold text-slate-700 mb-1 flex items-center gap-1"><KeyRound size={14}/> PIN</label>
-                  <input type="password" maxLength={4} className="w-full p-2.5 border rounded-lg text-center tracking-widest font-mono" placeholder="••••" value={closedPin} onChange={(e) => setClosedPin(e.target.value)} />
+                  <input 
+                    type="password" 
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={4} 
+                    className="w-full p-2.5 border rounded-lg text-center tracking-widest font-mono" 
+                    placeholder="••••" 
+                    value={closedPin} 
+                    onChange={(e) => setClosedPin(e.target.value)} 
+                  />
                 </div>
               </div>
             </div>

@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Save, AlertCircle, Clock, UserCircle, KeyRound, CheckCircle2, Truck, PackageCheck, AlertTriangle, FileDown, Loader2, CalendarDays, Edit2, Trash2, ClipboardList, X } from 'lucide-react';
-import { collection, addDoc, onSnapshot, query, where, getDocs, orderBy, limit, deleteDoc, doc, updateDoc } from 'firebase/firestore';
+import { collection, addDoc, onSnapshot, query, where, getDocs, orderBy, limit, deleteDoc, doc, updateDoc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { logAudit } from '../lib/auditLogger';
 import { generateHACCPReportGoods } from '../lib/pdfGenerator';
 import { startOfMonth, endOfMonth } from 'date-fns';
 import { useAuth } from '../contexts/AuthContext'; 
@@ -32,7 +33,7 @@ const getCurrentDateTimeLocal = () => {
 };
 
 export default function GoodsForm() {
-  const { companyId } = useAuth(); 
+  const { companyId, currentUser } = useAuth(); 
 
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [uniqueSuppliers, setUniqueSuppliers] = useState<string[]>([]);
@@ -154,7 +155,22 @@ export default function GoodsForm() {
     }
 
     const selectedStaff = staffList.find(s => s.id === staffId);
-    if (!selectedStaff || selectedStaff.pin !== pin) {
+    if (!selectedStaff) {
+      setError('Selecione um funcionário.');
+      return;
+    }
+
+    let isPinCorrect = false;
+    if (selectedStaff.pin) {
+      isPinCorrect = (selectedStaff.pin === pin);
+    } else {
+      const authDoc = await getDoc(doc(db, 'staff', staffId, 'private', 'auth'));
+      if (authDoc.exists() && authDoc.data().pin === pin) {
+        isPinCorrect = true;
+      }
+    }
+
+    if (!isPinCorrect) {
       setError('PIN incorreto para o funcionário selecionado.');
       return;
     }
@@ -198,6 +214,15 @@ export default function GoodsForm() {
     if (!logToDelete) return;
     try {
       await deleteDoc(doc(db, 'goods_logs', logToDelete.id));
+      await logAudit(
+        companyId!,
+        currentUser?.email || 'Administrador',
+        'Mercadorias',
+        'APAGOU',
+        `Registo de receção de ${logToDelete.product} (${logToDelete.supplier}) feito por ${logToDelete.staffName}`,
+        logToDelete,
+        null
+      );
       setLogToDelete(null);
     } catch (err) {
       console.error('Erro ao apagar:', err);
@@ -219,13 +244,25 @@ export default function GoodsForm() {
       const finalTemp = editTemp ? parseFloat(editTemp.replace(',', '.')) : null;
       const logType = editStatus === 'Rejeitado' ? 'critical' : 'ok';
 
-      await updateDoc(doc(db, 'goods_logs', editingLog.id), {
+      const newData = {
         batch: editBatch || 'N/A',
         temperature: finalTemp,
         status: editStatus,
         correctiveAction: editStatus === 'Rejeitado' ? editAction : '',
         logType: logType
-      });
+      };
+
+      await updateDoc(doc(db, 'goods_logs', editingLog.id), newData);
+
+      await logAudit(
+        companyId!,
+        currentUser?.email || 'Administrador',
+        'Mercadorias',
+        'EDITOU',
+        `Alterou registo de ${editingLog.product} (Estado: ${editStatus})`,
+        editingLog,
+        newData
+      );
 
       setEditingLog(null);
     } catch (err) {
@@ -406,7 +443,16 @@ export default function GoodsForm() {
             </div>
             <div>
               <label className="block text-sm font-bold text-slate-700 mb-2 flex items-center gap-1.5"><KeyRound size={16} className="text-slate-400"/> PIN *</label>
-              <input type="password" maxLength={4} className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-mono tracking-widest text-center text-lg shadow-inner bg-slate-50" placeholder="••••" value={pin} onChange={(e) => setPin(e.target.value)} />
+              <input 
+                type="password" 
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={4} 
+                className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none font-mono tracking-widest text-center text-lg shadow-inner bg-slate-50" 
+                placeholder="••••" 
+                value={pin} 
+                onChange={(e) => setPin(e.target.value)} 
+              />
             </div>
           </div>
 

@@ -1,7 +1,8 @@
-import { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Save, AlertCircle, Clock, CheckCircle2, Bug, Camera, FileText, Loader2, Image as ImageIcon, X, CalendarOff, Edit2, Trash2, FileDown, FileArchive, Link as LinkIcon, ExternalLink, Upload, Building } from 'lucide-react';
 import { collection, addDoc, onSnapshot, query, where, doc, updateDoc, deleteDoc } from 'firebase/firestore'; 
-import { db } from '../lib/firebase';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { db, storage } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 
 interface ServiceRecord {
@@ -36,6 +37,7 @@ export default function ExternalServicesForm() {
   const [observations, setObservations] = useState('');
   
   const [fileData, setFileData] = useState<string | null>(null);
+  const [fileToUpload, setFileToUpload] = useState<File | null>(null);
   const [fileType, setFileType] = useState<'image' | 'pdf' | 'zip' | null>(null);
   const [externalLink, setExternalLink] = useState('');
   
@@ -91,6 +93,7 @@ export default function ExternalServicesForm() {
         setError('Este PDF é muito grande (máx. 800KB). Use a caixa de "Link da Nuvem" ao lado.');
         return;
       }
+      setFileToUpload(file);
       const reader = new FileReader();
       reader.readAsDataURL(file);
       reader.onload = (event) => { setFileData(event.target?.result as string); setFileType('pdf'); };
@@ -100,11 +103,13 @@ export default function ExternalServicesForm() {
         setError('Este ficheiro ZIP é muito grande (máx. 800KB). Use a caixa de "Link da Nuvem" ao lado.');
         return;
       }
+      setFileToUpload(file);
       const reader = new FileReader();
       reader.readAsDataURL(file);
       reader.onload = (event) => { setFileData(event.target?.result as string); setFileType('zip'); };
     }
     else if (file.type.startsWith('image/')) {
+      setFileToUpload(file);
       const reader = new FileReader();
       reader.readAsDataURL(file);
       reader.onload = (event) => {
@@ -130,7 +135,7 @@ export default function ExternalServicesForm() {
   const resetForm = () => {
     setEditingId(null); setDatetime(getCurrentDateTimeLocal()); setValidUntil('');
     setServiceType('Controlo de Pragas'); setCompany(''); setObservations('');
-    setFileData(null); setFileType(null); setExternalLink('');
+    setFileData(null); setFileToUpload(null); setFileType(null); setExternalLink('');
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -141,13 +146,23 @@ export default function ExternalServicesForm() {
     setIsSubmitting(true);
 
     try {
+      let finalImageUrl = fileData;
+
+      if (fileToUpload) {
+        const fileExtension = fileToUpload.name.split('.').pop();
+        const fileName = `external_services/${companyId}/${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExtension}`;
+        const storageRef = ref(storage, fileName);
+        await uploadBytes(storageRef, fileToUpload);
+        finalImageUrl = await getDownloadURL(storageRef);
+      }
+
       const payload = {
         companyId: companyId, 
         date: new Date(datetime).toISOString(),
         validUntil: validUntil ? new Date(validUntil).toISOString() : null,
         type: serviceType, company, observations,
-        image: fileData,
-        fileType: fileType || (fileData ? 'image' : null),
+        image: finalImageUrl,
+        fileType: fileType || (finalImageUrl ? 'image' : null),
         externalLink: externalLink.trim()
       };
 
@@ -185,11 +200,15 @@ export default function ExternalServicesForm() {
     }
   };
 
-  const downloadFile = (base64Data: string, companyName: string, type: 'pdf' | 'zip') => {
-    const link = document.createElement("a");
-    link.href = base64Data;
-    link.download = `Doc_${companyName.replace(/\s+/g, '_')}.${type}`;
-    link.click();
+  const downloadFile = (fileUrl: string, companyName: string, type: 'pdf' | 'zip') => {
+    if (fileUrl.startsWith('data:')) {
+      const link = document.createElement("a");
+      link.href = fileUrl;
+      link.download = `Doc_${companyName.replace(/\s+/g, '_')}.${type}`;
+      link.click();
+    } else {
+      window.open(fileUrl, '_blank');
+    }
   };
 
   return (
@@ -287,7 +306,7 @@ export default function ExternalServicesForm() {
                     <div className="flex items-center gap-2 bg-white px-4 py-3 rounded-xl border border-indigo-100 shadow-sm">
                       {fileType === 'image' ? <ImageIcon size={20} className="text-emerald-600"/> : fileType === 'zip' ? <FileArchive size={20} className="text-amber-600"/> : <FileText size={20} className="text-red-600"/>}
                       <span className="text-xs text-emerald-600 font-bold whitespace-nowrap">Anexado!</span>
-                      <button type="button" onClick={() => {setFileData(null); setFileType(null); if(fileInputRef.current) fileInputRef.current.value = '';}} className="p-1.5 bg-red-50 text-red-400 hover:text-red-600 hover:bg-red-100 rounded-lg transition-colors ml-1"><X size={16}/></button>
+                      <button type="button" onClick={() => {setFileData(null); setFileToUpload(null); setFileType(null); if(fileInputRef.current) fileInputRef.current.value = '';}} className="p-1.5 bg-red-50 text-red-400 hover:text-red-600 hover:bg-red-100 rounded-lg transition-colors ml-1"><X size={16}/></button>
                     </div>
                   )}
                 </div>

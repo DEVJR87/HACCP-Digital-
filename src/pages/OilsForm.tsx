@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Save, AlertCircle, Clock, UserCircle, KeyRound, CheckCircle2, Droplet, Loader2, CalendarDays, FileDown, XCircle, Edit2, Trash2, ClipboardList, X } from 'lucide-react';
-import { collection, addDoc, onSnapshot, query, where, getDocs, deleteDoc, doc, orderBy, limit, updateDoc } from 'firebase/firestore';
+import { collection, addDoc, onSnapshot, query, where, getDocs, deleteDoc, doc, orderBy, limit, updateDoc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { logAudit } from '../lib/auditLogger';
 import { generateHACCPReportOils } from '../lib/pdfGenerator';
 import { startOfMonth, endOfMonth } from 'date-fns';
 import { useAuth } from '../contexts/AuthContext';
@@ -31,7 +32,7 @@ const getCurrentMonthYYYYMM = () => {
 };
 
 export default function OilsForm() {
-  const { companyId } = useAuth(); 
+  const { companyId, currentUser } = useAuth(); 
 
   const [equipments, setEquipments] = useState<Equipment[]>([]);
   const [staffList, setStaffList] = useState<Staff[]>([]);
@@ -177,7 +178,21 @@ export default function OilsForm() {
     }
 
     const selectedStaff = staffList.find(s => s.id === staffId);
-    if (!selectedStaff || selectedStaff.pin !== pin) {
+    if (!selectedStaff) {
+      setError('Selecione um funcionário.'); return;
+    }
+
+    let isPinCorrect = false;
+    if (selectedStaff.pin) {
+      isPinCorrect = (selectedStaff.pin === pin);
+    } else {
+      const authDoc = await getDoc(doc(db, 'staff', staffId, 'private', 'auth'));
+      if (authDoc.exists() && authDoc.data().pin === pin) {
+        isPinCorrect = true;
+      }
+    }
+
+    if (!isPinCorrect) {
       setError('PIN incorreto para o funcionário selecionado.'); return;
     }
 
@@ -221,6 +236,15 @@ export default function OilsForm() {
     if (!logToDelete) return;
     try {
       await deleteDoc(doc(db, 'oil_logs', logToDelete.id));
+      await logAudit(
+        companyId!,
+        currentUser?.email || 'Administrador',
+        'Óleos de Fritura',
+        'APAGOU',
+        `Registo de ${logToDelete.equipment} (${logToDelete.polarCompounds}%) feito por ${logToDelete.staffName}`,
+        logToDelete,
+        null
+      );
       await fetchTodayStatus();
       setLogToDelete(null);
     } catch (err) {
@@ -243,12 +267,24 @@ export default function OilsForm() {
       let status = 'ok';
       if (polarValue > 24 || editEval === 'Mau') status = 'critical';
 
-      await updateDoc(doc(db, 'oil_logs', editingLog.id), {
+      const newData = {
         polarCompounds: polarValue,
         evaluation: editEval,
         action: editAction,
         status: status
-      });
+      };
+
+      await updateDoc(doc(db, 'oil_logs', editingLog.id), newData);
+
+      await logAudit(
+        companyId!,
+        currentUser?.email || 'Administrador',
+        'Óleos de Fritura',
+        'EDITOU',
+        `Alterou registo de ${editingLog.equipment} de ${editingLog.polarCompounds}% para ${polarValue}%`,
+        editingLog,
+        newData
+      );
 
       setEditingLog(null);
       await fetchTodayStatus();
@@ -436,7 +472,16 @@ export default function OilsForm() {
             </div>
             <div>
               <label className="block text-sm font-bold text-slate-700 mb-2 flex items-center gap-1.5"><KeyRound size={16} className="text-slate-400"/> PIN de Segurança *</label>
-              <input type="password" maxLength={4} className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none font-mono tracking-widest text-center text-lg shadow-inner bg-slate-50" placeholder="••••" value={pin} onChange={(e) => setPin(e.target.value)} />
+              <input 
+                type="password" 
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={4} 
+                className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none font-mono tracking-widest text-center text-lg shadow-inner bg-slate-50" 
+                placeholder="••••" 
+                value={pin} 
+                onChange={(e) => setPin(e.target.value)} 
+              />
             </div>
           </div>
           <div className="pt-8 mt-8 border-t border-slate-100 flex justify-end">

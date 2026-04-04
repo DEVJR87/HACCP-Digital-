@@ -1,7 +1,8 @@
-import { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Save, AlertCircle, CheckCircle2, FileText, Loader2, Image as ImageIcon, X, Edit2, Trash2, Building, Upload, FileDown, FileArchive, Link as LinkIcon, ExternalLink, UtensilsCrossed, FileWarning, Info, Wand2 } from 'lucide-react';
 import { collection, addDoc, onSnapshot, query, where, doc, updateDoc, deleteDoc } from 'firebase/firestore'; 
-import { db } from '../lib/firebase';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { db, storage } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext'; 
 import { generateAllergensReport } from '../lib/pdfGenerator';
 
@@ -70,6 +71,7 @@ export default function TechnicalSheets() {
   const [product, setProduct] = useState('');
   const [supplier, setSupplier] = useState('');
   const [fileData, setFileData] = useState<string | null>(null);
+  const [fileToUpload, setFileToUpload] = useState<File | null>(null);
   const [fileType, setFileType] = useState<'image' | 'pdf' | 'zip' | null>(null);
   const [externalLink, setExternalLink] = useState(''); 
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
@@ -126,15 +128,18 @@ export default function TechnicalSheets() {
     setError('');
     if (file.type === 'application/pdf') {
       if (file.size > 800 * 1024) { setError('PDF muito grande. Use link do Google Drive.'); return; }
+      setFileToUpload(file);
       const reader = new FileReader(); reader.readAsDataURL(file);
       reader.onload = (e) => { setFileData(e.target?.result as string); setFileType('pdf'); };
     } 
     else if (file.type === 'application/zip' || file.type === 'application/x-zip-compressed' || file.name.endsWith('.zip')) {
       if (file.size > 800 * 1024) { setError('ZIP muito grande. Use link do Google Drive.'); return; }
+      setFileToUpload(file);
       const reader = new FileReader(); reader.readAsDataURL(file);
       reader.onload = (e) => { setFileData(e.target?.result as string); setFileType('zip'); };
     }
     else if (file.type.startsWith('image/')) {
+      setFileToUpload(file);
       const reader = new FileReader(); reader.readAsDataURL(file);
       reader.onload = (e) => {
         const img = new Image(); img.src = e.target?.result as string;
@@ -151,7 +156,7 @@ export default function TechnicalSheets() {
 
   const resetForm1 = () => {
     setEditingId(null); setDate(new Date().toISOString().split('T')[0]); setProduct(''); setSupplier('');
-    setFileData(null); setFileType(null); setExternalLink(''); if (fileInputRef.current) fileInputRef.current.value = '';
+    setFileData(null); setFileToUpload(null); setFileType(null); setExternalLink(''); if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const handleSubmit1 = async (e: React.FormEvent) => {
@@ -159,7 +164,17 @@ export default function TechnicalSheets() {
     if (!product || !supplier) { setError('O Produto/Lote e o Fornecedor são obrigatórios.'); return; }
     setIsSubmitting(true);
     try {
-      const payload = { companyId, date, product, supplier, fileData, fileType, externalLink: externalLink.trim() };
+      let finalImageUrl = fileData;
+
+      if (fileToUpload) {
+        const fileExtension = fileToUpload.name.split('.').pop();
+        const fileName = `technical_sheets/${companyId}/${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExtension}`;
+        const storageRef = ref(storage, fileName);
+        await uploadBytes(storageRef, fileToUpload);
+        finalImageUrl = await getDownloadURL(storageRef);
+      }
+
+      const payload = { companyId, date, product, supplier, fileData: finalImageUrl, fileType, externalLink: externalLink.trim() };
       if (editingId) { await updateDoc(doc(db, 'technical_sheets', editingId), payload); setSuccess('Atualizado com sucesso!'); } 
       else { await addDoc(collection(db, 'technical_sheets'), payload); setSuccess('Guardado com sucesso!'); }
       resetForm1(); setTimeout(() => setSuccess(''), 3000);
@@ -493,7 +508,7 @@ export default function TechnicalSheets() {
                         <div className="flex items-center gap-2 bg-white px-4 py-3 rounded-xl border border-cyan-100 shadow-sm">
                           {fileType === 'image' ? <ImageIcon size={20} className="text-emerald-600"/> : fileType === 'zip' ? <FileArchive size={20} className="text-amber-600"/> : <FileText size={20} className="text-red-600"/>}
                           <span className="text-xs text-emerald-600 font-bold whitespace-nowrap">Anexado!</span>
-                          <button type="button" onClick={() => {setFileData(null); setFileType(null); if(fileInputRef.current) fileInputRef.current.value = '';}} className="p-1.5 bg-red-50 text-red-400 hover:text-red-600 hover:bg-red-100 rounded-lg transition-colors ml-1"><X size={16}/></button>
+                          <button type="button" onClick={() => {setFileData(null); setFileToUpload(null); setFileType(null); if(fileInputRef.current) fileInputRef.current.value = '';}} className="p-1.5 bg-red-50 text-red-400 hover:text-red-600 hover:bg-red-100 rounded-lg transition-colors ml-1"><X size={16}/></button>
                         </div>
                       )}
                     </div>
@@ -547,7 +562,11 @@ export default function TechnicalSheets() {
                         {rec.fileData && (
                           rec.fileType === 'pdf' || rec.fileType === 'zip' ? (
                             <button onClick={() => {
-                              const link = document.createElement("a"); link.href = rec.fileData!; link.download = `Doc_${rec.product}.${rec.fileType}`; link.click();
+                              if (rec.fileData!.startsWith('data:')) {
+                                const link = document.createElement("a"); link.href = rec.fileData!; link.download = `Doc_${rec.product}.${rec.fileType}`; link.click();
+                              } else {
+                                window.open(rec.fileData!, '_blank');
+                              }
                             }} className={`w-full flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-bold border transition-all hover:shadow-sm ${rec.fileType === 'zip' ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200' : 'bg-red-50 hover:bg-red-100 text-red-700 border-red-200'}`}>
                               {rec.fileType === 'zip' ? <FileArchive size={18} /> : <FileDown size={18} />} Descarregar {rec.fileType === 'zip' ? 'ZIP' : 'PDF'}
                             </button>

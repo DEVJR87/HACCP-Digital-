@@ -1,5 +1,5 @@
 import { Outlet, Link, useLocation } from 'react-router-dom';
-import { Thermometer, Droplet, Package, ClipboardCheck, ShieldCheck, LayoutDashboard, Menu, Users, LogOut, FileSignature, CheckCircle2, Crown, Loader2, CreditCard, Settings, Wifi, WifiOff } from 'lucide-react';
+import { Thermometer, Droplet, Package, ClipboardCheck, ShieldCheck, LayoutDashboard, Menu, Users, LogOut, FileSignature, CheckCircle2, Crown, Loader2, CreditCard, Settings, Wifi, WifiOff, X, ShieldAlert } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { cn } from '../lib/utils';
 import { useAuth } from '../contexts/AuthContext';
@@ -60,6 +60,7 @@ export default function Layout() {
     { name: 'Fichas Técnicas', href: '/fichas', icon: FileSignature },
     { name: 'Equipa', href: '/equipa', icon: Users },
     { name: 'Definições', href: '/configuracoes', icon: Settings },
+    { name: 'Auditoria ASAE', href: '/auditoria', icon: ShieldAlert },
   ];
 
   // Adiciona o Painel Admin apenas se for o Boss
@@ -237,8 +238,18 @@ export default function Layout() {
             </div>
           )}
 
-          <div className={cn("transition-all duration-500", isExpired && companyId !== 'master_junior' ? "pointer-events-none opacity-40 grayscale" : "opacity-100")}>
-            <Outlet />
+          <div className={cn("transition-all duration-500", isExpired && companyId !== 'master_junior' ? "opacity-50 grayscale" : "opacity-100")}>
+            {isExpired && companyId !== 'master_junior' ? (
+              <div className="h-[60vh] flex flex-col items-center justify-center bg-slate-200/50 rounded-[2rem] border-2 border-dashed border-slate-300 p-8 text-center animate-in fade-in duration-700">
+                <ShieldAlert size={80} className="text-slate-400 mb-6" />
+                <h3 className="text-3xl font-black text-slate-700 mb-3 tracking-tight">Sistema Bloqueado</h3>
+                <p className="text-slate-500 font-medium max-w-lg text-lg">
+                  A sua subscrição encontra-se inativa. Regularize o pagamento na aba de Definições para voltar a ter acesso a todos os registos e funcionalidades HACCP.
+                </p>
+              </div>
+            ) : (
+              <Outlet />
+            )}
           </div>
         </main>
       </div>

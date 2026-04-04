@@ -1,5 +1,5 @@
 import { useState, useEffect, FormEvent } from 'react';
-import { collection, addDoc, onSnapshot, deleteDoc, doc, query, where } from 'firebase/firestore'; 
+import { collection, addDoc, onSnapshot, deleteDoc, doc, query, where, setDoc, getDoc, updateDoc, deleteField } from 'firebase/firestore'; 
 import { db } from '../lib/firebase';
 import { Users, Plus, Trash2, KeyRound, AlertCircle, CheckCircle2, UserCircle, Loader2 } from 'lucide-react';
 import { handleFirestoreError, OperationType } from '../lib/firebaseErrors';
@@ -30,8 +30,25 @@ export default function StaffManagement() {
 
     const q = query(collection(db, 'staff'), where('companyId', '==', companyId));
 
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      setStaff(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Staff)));
+    const unsubscribe = onSnapshot(q, async (snapshot) => {
+      const staffData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Staff));
+      
+      const staffWithPins = await Promise.all(staffData.map(async (s) => {
+        if (s.pin) {
+          try {
+            await setDoc(doc(db, 'staff', s.id, 'private', 'auth'), { pin: s.pin });
+            await updateDoc(doc(db, 'staff', s.id), { pin: deleteField() });
+          } catch (e) {
+            console.error("Migration error", e);
+          }
+          return s;
+        } else {
+          const authDoc = await getDoc(doc(db, 'staff', s.id, 'private', 'auth'));
+          return { ...s, pin: authDoc.exists() ? authDoc.data().pin : '----' };
+        }
+      }));
+      
+      setStaff(staffWithPins);
     });
     return () => unsubscribe();
   }, [companyId]); 
@@ -48,10 +65,12 @@ export default function StaffManagement() {
     
     setLoading(true);
     try {
-      await addDoc(collection(db, 'staff'), { 
+      const staffRef = await addDoc(collection(db, 'staff'), { 
         companyId: companyId, 
-        name, 
-        pin 
+        name 
+      });
+      await setDoc(doc(db, 'staff', staffRef.id, 'private', 'auth'), {
+        pin
       });
       setSuccess(`Funcionário(a) ${name} adicionado(a) com sucesso!`);
       setName(''); 

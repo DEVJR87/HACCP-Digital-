@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Save, AlertCircle, Thermometer, CheckCircle2, XCircle, Sun, Moon, UserCircle, KeyRound, Loader2, FileDown, CalendarDays, Settings, Plus, Trash2, X, Clock, Edit2, ClipboardList } from 'lucide-react';
-import { collection, addDoc, onSnapshot, query, where, getDocs, deleteDoc, doc, orderBy, limit, updateDoc } from 'firebase/firestore';
+import { collection, addDoc, onSnapshot, query, where, getDocs, deleteDoc, doc, orderBy, limit, updateDoc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { logAudit } from '../lib/auditLogger';
 import { generateHACCPReportCombined, generateHACCPReportSingleEquipment } from '../lib/pdfGenerator';
 import { startOfMonth, endOfMonth } from 'date-fns';
 import { useAuth } from '../contexts/AuthContext';
@@ -45,7 +46,7 @@ const getCurrentDateTimeLocal = () => {
 };
 
 export default function TemperatureForm() {
-  const { companyId } = useAuth(); 
+  const { companyId, currentUser } = useAuth(); 
 
   const [equipments, setEquipments] = useState<Equipment[]>([]);
   const [staffList, setStaffList] = useState<Staff[]>([]);
@@ -219,16 +220,28 @@ export default function TemperatureForm() {
     if (!datetime || !staffId || !pin) { setError('Por favor, selecione a data/hora, o seu nome e insira o PIN.'); return; }
 
     const selectedStaff = staffList.find(s => s.id === staffId);
-    if (!selectedStaff || selectedStaff.pin !== pin) { setError('PIN incorreto para o funcionário selecionado.'); return; }
+    if (!selectedStaff) { setError('Selecione um funcionário.'); return; }
+
+    let isPinCorrect = false;
+    if (selectedStaff.pin) {
+      isPinCorrect = (selectedStaff.pin === pin);
+    } else {
+      const authDoc = await getDoc(doc(db, 'staff', staffId, 'private', 'auth'));
+      if (authDoc.exists() && authDoc.data().pin === pin) {
+        isPinCorrect = true;
+      }
+    }
+
+    if (!isPinCorrect) { setError('PIN incorreto para o funcionário selecionado.'); return; }
 
     setIsSubmitting(true);
     try {
       const dateIso = new Date(datetime).toISOString();
       const promises = Object.entries(temperatures).map(([eqId, tempStr]) => {
         const eq = equipments.find(e => e.id === eqId);
-        if (!eq || tempStr.trim() === '') return Promise.resolve();
+        if (!eq || (tempStr as string).trim() === '') return Promise.resolve();
 
-        const temp = parseFloat(tempStr.replace(',', '.'));
+        const temp = parseFloat((tempStr as string).replace(',', '.'));
         let status = 'ok';
         
         if (eq.type === 'congelacao' && temp > -15) status = 'critical';
@@ -258,10 +271,19 @@ export default function TemperatureForm() {
   };
 
   // FUNÇÕES DO HISTÓRICO EDITÁVEL
-  const handleDeleteLog = async (id: string) => {
+  const handleDeleteLog = async (log: TemperatureLog) => {
     if (window.confirm('Tem a certeza que quer apagar permanentemente este registo de temperatura?')) {
       try { 
-        await deleteDoc(doc(db, 'temperature_logs', id)); 
+        await deleteDoc(doc(db, 'temperature_logs', log.id)); 
+        await logAudit(
+          companyId!,
+          currentUser?.email || 'Administrador',
+          'Temperaturas',
+          'APAGOU',
+          `Registo de ${log.equipment} (${log.temperature}ºC) feito por ${log.staffName}`,
+          log,
+          null
+        );
         await fetchTodayStatus();
       } catch (err) { console.error('Erro ao apagar registo', err); }
     }
@@ -290,12 +312,24 @@ export default function TemperatureForm() {
         else if (tempNum > 8 && tempNum < 60) status = 'critical'; 
       }
 
-      await updateDoc(doc(db, 'temperature_logs', editingLog.id), {
+      const newData = {
         temperature: tempNum,
         status: status,
         correctiveAction: status === 'critical' ? 'Avisar Gerência / Verificar Frio' : ''
-      });
+      };
+
+      await updateDoc(doc(db, 'temperature_logs', editingLog.id), newData);
       
+      await logAudit(
+        companyId!,
+        currentUser?.email || 'Administrador',
+        'Temperaturas',
+        'EDITOU',
+        `Alterou temperatura de ${editingLog.equipment} de ${editingLog.temperature}ºC para ${tempNum}ºC`,
+        editingLog,
+        newData
+      );
+
       setEditingLog(null);
       await fetchTodayStatus();
     } catch (err) {
@@ -472,6 +506,7 @@ export default function TemperatureForm() {
                     <input
                       type="number"
                       step="0.1"
+                      inputMode="decimal"
                       placeholder="Ex: 3.5"
                       className="w-full p-3 sm:p-4 pr-8 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-bold text-slate-800 bg-slate-50 text-center text-lg sm:text-xl shadow-inner transition-colors"
                       value={temperatures[eq.id] || ''}
@@ -511,7 +546,16 @@ export default function TemperatureForm() {
             </div>
             <div>
               <label className="block text-sm font-bold text-slate-700 mb-2 flex items-center gap-1.5"><KeyRound size={16} className="text-slate-400"/> PIN de Segurança *</label>
-              <input type="password" maxLength={4} className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-mono tracking-widest text-center text-lg shadow-inner bg-slate-50" placeholder="••••" value={pin} onChange={(e) => setPin(e.target.value)} />
+              <input 
+                type="password" 
+                inputMode="numeric"
+                pattern="[0-9]*"
+                maxLength={4} 
+                className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-mono tracking-widest text-center text-lg shadow-inner bg-slate-50" 
+                placeholder="••••" 
+                value={pin} 
+                onChange={(e) => setPin(e.target.value)} 
+              />
             </div>
           </div>
           
@@ -557,7 +601,7 @@ export default function TemperatureForm() {
                     <td className="p-5 text-center">
                       <div className="flex items-center justify-center gap-2 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity">
                         <button onClick={() => openEditModal(log)} className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Corrigir Temperatura"><Edit2 size={16}/></button>
-                        <button onClick={() => handleDeleteLog(log.id)} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Apagar Registo"><Trash2 size={16}/></button>
+                        <button onClick={() => handleDeleteLog(log)} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Apagar Registo"><Trash2 size={16}/></button>
                       </div>
                     </td>
                   </tr>

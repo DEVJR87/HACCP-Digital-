@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Save, Store, Mail, ShieldCheck, Clock, Loader2, AlertCircle, CheckCircle2, Crown, Settings as SettingsIcon } from 'lucide-react';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
