@@ -81,6 +81,7 @@ export default function TemperatureForm() {
   // ESTADOS DO HISTÓRICO E EDIÇÃO
   const [recentLogs, setRecentLogs] = useState<TemperatureLog[]>([]);
   const [editingLog, setEditingLog] = useState<TemperatureLog | null>(null);
+  const [logToDelete, setLogToDelete] = useState<TemperatureLog | null>(null);
   const [editTempValue, setEditTempValue] = useState('');
   const [isEditing, setIsEditing] = useState(false);
 
@@ -271,22 +272,22 @@ export default function TemperatureForm() {
   };
 
   // FUNÇÕES DO HISTÓRICO EDITÁVEL
-  const handleDeleteLog = async (log: TemperatureLog) => {
-    if (window.confirm('Tem a certeza que quer apagar permanentemente este registo de temperatura?')) {
-      try { 
-        await deleteDoc(doc(db, 'temperature_logs', log.id)); 
-        await logAudit(
-          companyId!,
-          currentUser?.email || 'Administrador',
-          'Temperaturas',
-          'APAGOU',
-          `Registo de ${log.equipment} (${log.temperature}ºC) feito por ${log.staffName}`,
-          log,
-          null
-        );
-        await fetchTodayStatus();
-      } catch (err) { console.error('Erro ao apagar registo', err); }
-    }
+  const confirmDelete = async () => {
+    if (!logToDelete) return;
+    try { 
+      await deleteDoc(doc(db, 'temperature_logs', logToDelete.id)); 
+      await logAudit(
+        companyId!,
+        currentUser?.email || 'Administrador',
+        'Temperaturas',
+        'APAGOU',
+        `Registo de ${logToDelete.equipment} (${logToDelete.temperature}ºC) feito por ${logToDelete.staffName}`,
+        logToDelete,
+        null
+      );
+      await fetchTodayStatus();
+      setLogToDelete(null);
+    } catch (err) { console.error('Erro ao apagar registo', err); }
   };
 
   const openEditModal = (log: TemperatureLog) => {
@@ -380,6 +381,21 @@ export default function TemperatureForm() {
                 </div>
               ))}
               {equipments.length === 0 && <p className="text-sm text-slate-400 text-center py-6 font-medium">Nenhuma máquina registada. Adicione a sua primeira máquina acima.</p>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL APAGAR REGISTO */}
+      {logToDelete && (
+        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-in fade-in">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-8 text-center border border-slate-100 relative overflow-hidden">
+            <div className="w-20 h-20 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-6 shadow-inner relative z-10"><Trash2 size={40} /></div>
+            <h3 className="text-2xl font-black text-slate-900 mb-3 relative z-10">Apagar Registo?</h3>
+            <p className="text-slate-500 mb-8 font-medium relative z-10">Tem a certeza absoluta? Esta ação não pode ser desfeita e irá remover o registo do histórico.</p>
+            <div className="flex gap-3 relative z-10">
+              <button onClick={() => setLogToDelete(null)} className="flex-1 py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition-colors">Cancelar</button>
+              <button onClick={confirmDelete} className="flex-1 py-3.5 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-colors shadow-lg shadow-red-600/30">Sim, Apagar</button>
             </div>
           </div>
         </div>
@@ -601,7 +617,7 @@ export default function TemperatureForm() {
                     <td className="p-5 text-center">
                       <div className="flex items-center justify-center gap-2 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity">
                         <button onClick={() => openEditModal(log)} className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Corrigir Temperatura"><Edit2 size={16}/></button>
-                        <button onClick={() => handleDeleteLog(log)} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Apagar Registo"><Trash2 size={16}/></button>
+                        <button onClick={() => setLogToDelete(log)} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Apagar Registo"><Trash2 size={16}/></button>
                       </div>
                     </td>
                   </tr>
