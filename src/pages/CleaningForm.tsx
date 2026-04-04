@@ -4,6 +4,7 @@ import { collection, addDoc, onSnapshot, query, where, getDocs, doc, updateDoc, 
 import { db } from '../lib/firebase';
 import { generateHACCPReportCleaning } from '../lib/pdfGenerator';
 import { startOfMonth, endOfMonth } from 'date-fns';
+import { useAuth } from '../contexts/AuthContext';
 
 interface Staff { id: string; name: string; pin: string; }
 
@@ -17,11 +18,15 @@ const getCurrentMonthYYYYMM = () => {
 };
 
 export default function CleaningForm() {
+  const { companyId } = useAuth();
+
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   
-  // ESTADO PARA SABER SE ESTAMOS A EDITAR
   const [editingId, setEditingId] = useState<string | null>(null);
+  
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
   
   const [datetime, setDatetime] = useState(getCurrentDateTimeLocal());
   const [area, setArea] = useState('WC Homens');
@@ -49,27 +54,35 @@ export default function CleaningForm() {
   };
 
   const fetchTodayStatus = async () => {
+    if (!companyId) return;
     try {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
-      const q = query(collection(db, 'cleaning_logs'), where('date', '>=', today.toISOString()));
+      const todayIso = today.toISOString();
+      
+      // TRUQUE ANTI-ERRO: Filtramos só a empresa no Firebase
+      const q = query(collection(db, 'cleaning_logs'), where('companyId', '==', companyId));
       const snap = await getDocs(q);
       
       const logsByArea: Record<string, any[]> = {};
       snap.forEach(doc => {
         const data = doc.data();
-        const logDate = new Date(data.date);
-        const timeStr = logDate.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
         
-        if (!logsByArea[data.area]) logsByArea[data.area] = [];
-        logsByArea[data.area].push({
-          id: doc.id, // Guardamos o ID para podermos editar/apagar
-          time: timeStr,
-          staffName: data.staffName,
-          tasks: data.tasks || [], 
-          timestamp: logDate.getTime(),
-          originalDate: data.date
-        });
+        // E filtramos a data SÓ hoje aqui no código
+        if (data.date >= todayIso) {
+          const logDate = new Date(data.date);
+          const timeStr = logDate.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+          
+          if (!logsByArea[data.area]) logsByArea[data.area] = [];
+          logsByArea[data.area].push({
+            id: doc.id,
+            time: timeStr,
+            staffName: data.staffName,
+            tasks: data.tasks || [], 
+            timestamp: logDate.getTime(),
+            originalDate: data.date
+          });
+        }
       });
 
       Object.keys(logsByArea).forEach(areaKey => {
@@ -83,31 +96,43 @@ export default function CleaningForm() {
   };
 
   useEffect(() => {
-    const unsubStaff = onSnapshot(collection(db, 'staff'), (snapshot) => {
-      const sList: Staff[] = []; snapshot.forEach((doc) => sList.push({ id: doc.id, ...doc.data() } as Staff));
+    if (!companyId) return;
+
+    const qStaff = query(collection(db, 'staff'), where('companyId', '==', companyId));
+    
+    const unsubStaff = onSnapshot(qStaff, (snapshot) => {
+      const sList: Staff[] = []; 
+      snapshot.forEach((doc) => sList.push({ id: doc.id, ...doc.data() } as Staff));
       setStaffList(sList);
     });
 
     fetchTodayStatus().then(() => setIsLoading(false));
 
     return () => unsubStaff();
-  }, []);
+  }, [companyId]);
 
   const handleExportPDF = async () => {
     setIsExporting(true); setExportError('');
     try {
       const targetDate = new Date(exportMonth + '-01T00:00:00');
-      const start = startOfMonth(targetDate).toISOString(); const end = endOfMonth(targetDate).toISOString();
-      const q = query(collection(db, 'cleaning_logs'), where('date', '>=', start), where('date', '<=', end));
+      const start = startOfMonth(targetDate).toISOString(); 
+      const end = endOfMonth(targetDate).toISOString();
+      
+      // TRUQUE ANTI-ERRO NO PDF: Filtramos na DB por empresa, e na App por datas
+      const q = query(collection(db, 'cleaning_logs'), where('companyId', '==', companyId));
+      
       const querySnapshot = await getDocs(q);
       const logs: any[] = [];
       
       querySnapshot.forEach((doc) => {
         const data = doc.data();
-        if (exportGroup === 'Todas as Áreas (Completo)') {
-          logs.push({ id: doc.id, ...data });
-        } else if (data.area === exportGroup) {
-          logs.push({ id: doc.id, ...data });
+        // Filtro de Data Local
+        if (data.date >= start && data.date <= end) {
+          if (exportGroup === 'Todas as Áreas (Completo)') {
+            logs.push({ id: doc.id, ...data });
+          } else if (data.area === exportGroup) {
+            logs.push({ id: doc.id, ...data });
+          }
         }
       });
 
@@ -117,42 +142,51 @@ export default function CleaningForm() {
         setExportError(`Não existem limpezas registadas para "${exportGroup}" neste mês.`); setIsExporting(false); return;
       }
       await generateHACCPReportCleaning(targetDate, logs, exportGroup);
-    } catch (err) { setExportError('Erro ao gerar o PDF.'); } finally { setIsExporting(false); }
+    } catch (err) { 
+      console.error(err);
+      setExportError('Erro ao gerar o PDF. Verifique a ligação.'); 
+    } finally { 
+      setIsExporting(false); 
+    }
   };
 
-  // --- NOVAS FUNÇÕES PARA EDITAR E APAGAR ---
   const handleEdit = (log: any, areaName: string) => {
     setEditingId(log.id);
     setArea(areaName);
     
-    // Converte a data para o formato do input
     const d = new Date(log.originalDate);
     const offset = d.getTimezoneOffset() * 60000;
     setDatetime(new Date(d.getTime() - offset).toISOString().slice(0, 16));
 
-    // Separa as tarefas padrão das tarefas escritas à mão
     const standardTasks = areaTasks[areaName] || [];
     const logTasks = log.tasks || [];
     const matchedTasks = logTasks.filter((t: string) => standardTasks.includes(t));
     const customTasksArr = logTasks.filter((t: string) => !standardTasks.includes(t));
 
     setTasks(matchedTasks);
-    setCustomTask(customTasksArr.join(', ')); // Junta as tarefas extras se houver mais de uma
-    setPin(''); // Obriga a assinar de novo para gravar
+    setCustomTask(customTasksArr.join(', '));
+    setPin(''); 
     
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleDelete = async (id: string) => {
-    if (window.confirm('Tem a certeza que quer apagar este registo de limpeza?')) {
-      try {
-        await deleteDoc(doc(db, 'cleaning_logs', id));
-        setSuccess('Registo apagado com sucesso!');
-        await fetchTodayStatus();
-        setTimeout(() => setSuccess(''), 3000);
-      } catch (err) {
-        setError('Erro ao apagar o registo.');
-      }
+  const confirmDelete = (id: string) => {
+    setDeleteId(id);
+    setDeleteModalOpen(true);
+  };
+
+  const executeDelete = async () => {
+    if (!deleteId) return;
+    try {
+      await deleteDoc(doc(db, 'cleaning_logs', deleteId));
+      setSuccess('Registo apagado com sucesso!');
+      await fetchTodayStatus();
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err) {
+      setError('Erro ao apagar o registo.');
+    } finally {
+      setDeleteModalOpen(false);
+      setDeleteId(null);
     }
   };
 
@@ -163,7 +197,6 @@ export default function CleaningForm() {
     setCustomTask('');
     setPin('');
   };
-  // ------------------------------------------
 
   const handleTaskToggle = (task: string) => {
     setTasks(prev => prev.includes(task) ? prev.filter(t => t !== task) : [...prev, task]);
@@ -189,6 +222,7 @@ export default function CleaningForm() {
       if (customTask.trim()) finalTasks.push(customTask.trim());
 
       const payload = {
+        companyId: companyId, 
         date: new Date(datetime).toISOString(), 
         area, 
         tasks: finalTasks, 
@@ -197,11 +231,9 @@ export default function CleaningForm() {
       };
 
       if (editingId) {
-        // Atualizar registo existente
         await updateDoc(doc(db, 'cleaning_logs', editingId), payload);
         setSuccess(`Registo atualizado com sucesso!`);
       } else {
-        // Criar novo registo
         await addDoc(collection(db, 'cleaning_logs'), payload);
         setSuccess(`Registo de limpeza guardado com sucesso!`);
       }
@@ -215,7 +247,28 @@ export default function CleaningForm() {
   if (isLoading) return <div className="p-8 text-center text-slate-500"><Loader2 className="animate-spin mx-auto" /></div>;
 
   return (
-    <div className="max-w-4xl mx-auto pb-12">
+    <div className="max-w-4xl mx-auto pb-12 relative">
+      
+      {deleteModalOpen && (
+        <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center z-50 p-4 animate-in fade-in">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 text-center">
+            <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-4">
+              <Trash2 size={32} />
+            </div>
+            <h3 className="text-xl font-bold text-slate-900 mb-2">Apagar Registo?</h3>
+            <p className="text-sm text-slate-600 mb-6">Tem a certeza que quer apagar permanentemente este registo de limpeza? Esta ação não pode ser desfeita.</p>
+            <div className="flex gap-3">
+              <button onClick={() => setDeleteModalOpen(false)} className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition-colors">
+                Cancelar
+              </button>
+              <button onClick={executeDelete} className="flex-1 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-colors shadow-md">
+                Apagar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="mb-6 flex flex-col md:flex-row justify-between md:items-end gap-4">
         <div><h1 className="text-2xl font-bold text-slate-900">Plano de Higienização</h1><p className="text-slate-500">Registe as limpezas diárias, semanais e mensais.</p></div>
       </div>
@@ -243,7 +296,6 @@ export default function CleaningForm() {
         {exportError && <p className="mt-3 text-sm text-red-600 font-medium flex items-center gap-1"><AlertCircle size={16} /> {exportError}</p>}
       </div>
 
-      {/* PAINEL INTELIGENTE DE ESTADO */}
       <div className="mb-8 bg-purple-50/50 border border-purple-100 rounded-xl p-4 shadow-sm">
         <h3 className="text-sm font-bold text-purple-900 mb-3 flex items-center gap-2">
           <AlertCircle size={16} /> Estado das Limpezas Hoje
@@ -265,7 +317,7 @@ export default function CleaningForm() {
                           </p>
                           <div className="flex items-center gap-1">
                             <button onClick={() => handleEdit(l, areaName)} className="p-1 text-slate-400 hover:text-purple-600 hover:bg-purple-100 rounded transition-colors" title="Editar"><Edit2 size={14}/></button>
-                            <button onClick={() => handleDelete(l.id)} className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-100 rounded transition-colors" title="Apagar"><Trash2 size={14}/></button>
+                            <button onClick={() => confirmDelete(l.id)} className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-100 rounded transition-colors" title="Apagar"><Trash2 size={14}/></button>
                           </div>
                         </div>
                         <p className="text-[11px] text-slate-500 ml-4 mt-1 line-clamp-2" title={l.tasks.join(', ')}>
@@ -284,9 +336,7 @@ export default function CleaningForm() {
       </div>
 
       <form onSubmit={handleSubmit} className={`space-y-6 transition-colors duration-300 ${editingId ? 'ring-4 ring-purple-500/20 rounded-xl' : ''}`}>
-        
         <div className="bg-white rounded-xl shadow-sm border border-slate-100 p-6">
-          {/* CABEÇALHO COM BOTÃO DE CANCELAR EDIÇÃO SE NECESSÁRIO */}
           <div className="flex justify-between items-center mb-4 border-b pb-2">
             <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
               <ClipboardCheck className="text-purple-500" /> 

@@ -1,8 +1,9 @@
 import { useState, useEffect, FormEvent } from 'react';
-import { collection, addDoc, onSnapshot, deleteDoc, doc } from 'firebase/firestore';
+import { collection, addDoc, onSnapshot, deleteDoc, doc, query, where } from 'firebase/firestore'; // <-- Adicionamos query e where
 import { db } from '../lib/firebase';
 import { Users, Plus, Trash2, KeyRound, AlertCircle } from 'lucide-react';
 import { handleFirestoreError, OperationType } from '../lib/firebaseErrors';
+import { useAuth } from '../contexts/AuthContext'; // <-- 1. IMPORTAMOS O CÉREBRO AQUI
 
 interface Staff { 
   id: string; 
@@ -11,6 +12,8 @@ interface Staff {
 }
 
 export default function StaffManagement() {
+  const { companyId } = useAuth(); // <-- 2. PUXAMOS O CARIMBO DE SEGURANÇA
+
   const [staff, setStaff] = useState<Staff[]>([]);
   const [name, setName] = useState('');
   const [pin, setPin] = useState('');
@@ -19,11 +22,16 @@ export default function StaffManagement() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   useEffect(() => {
-    const unsubscribe = onSnapshot(collection(db, 'staff'), (snapshot) => {
+    if (!companyId) return; // Se não tem carimbo, aguarda
+
+    // 3. FILTRO: Traz SÓ os funcionários que pertencem a esta empresa
+    const q = query(collection(db, 'staff'), where('companyId', '==', companyId));
+
+    const unsubscribe = onSnapshot(q, (snapshot) => {
       setStaff(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Staff)));
     });
     return () => unsubscribe();
-  }, []);
+  }, [companyId]); // Atualiza se a empresa mudar
 
   const handleAdd = async (e: FormEvent) => {
     e.preventDefault();
@@ -35,7 +43,12 @@ export default function StaffManagement() {
     
     setLoading(true);
     try {
-      await addDoc(collection(db, 'staff'), { name, pin });
+      // 4. CARIMBO: Associa o novo funcionário à sua empresa
+      await addDoc(collection(db, 'staff'), { 
+        companyId: companyId, 
+        name, 
+        pin 
+      });
       setName(''); 
       setPin('');
     } catch (err) {

@@ -4,6 +4,7 @@ import { collection, addDoc, onSnapshot, query, where, getDocs, deleteDoc, doc }
 import { db } from '../lib/firebase';
 import { generateHACCPReportCombined, generateHACCPReportSingleEquipment } from '../lib/pdfGenerator';
 import { startOfMonth, endOfMonth } from 'date-fns';
+import { useAuth } from '../contexts/AuthContext'; // <-- 1. IMPORTAMOS O CÉREBRO
 
 interface Equipment {
   id: string;
@@ -28,6 +29,8 @@ const getCurrentMonthYYYYMM = () => {
 };
 
 export default function TemperatureForm() {
+  const { companyId } = useAuth(); // <-- 2. PUXAMOS O CARIMBO DA EMPRESA
+
   const [equipments, setEquipments] = useState<Equipment[]>([]);
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [temperatures, setTemperatures] = useState<Record<string, string>>({});
@@ -48,7 +51,7 @@ export default function TemperatureForm() {
   const [morningRound, setMorningRound] = useState<RoundStatus>({ done: false });
   const [eveningRound, setEveningRound] = useState<RoundStatus>({ done: false });
 
-  // --- ESTADOS PARA GERIR EQUIPAMENTOS (A FUNCIONALIDADE QUE TINHA SUMIDO) ---
+  // ESTADOS PARA GERIR EQUIPAMENTOS
   const [showEqModal, setShowEqModal] = useState(false);
   const [newEqName, setNewEqName] = useState('');
   const [newEqType, setNewEqType] = useState('refrigeracao');
@@ -56,11 +59,14 @@ export default function TemperatureForm() {
   const [eqError, setEqError] = useState('');
 
   const fetchTodayStatus = async () => {
+    if (!companyId) return;
     try {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
+      const todayIso = today.toISOString();
       
-      const q = query(collection(db, 'temperature_logs'), where('date', '>=', today.toISOString()));
+      // FILTRO SEGURO: Pede as temperaturas só desta empresa
+      const q = query(collection(db, 'temperature_logs'), where('companyId', '==', companyId));
       const snap = await getDocs(q);
       
       let mRound: RoundStatus = { done: false };
@@ -68,13 +74,17 @@ export default function TemperatureForm() {
 
       snap.forEach(doc => {
         const data = doc.data();
-        const logDate = new Date(data.date);
-        const timeStr = logDate.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
         
-        if (logDate.getHours() < 15) {
-          mRound = { done: true, time: timeStr, staffName: data.staffName };
-        } else {
-          eRound = { done: true, time: timeStr, staffName: data.staffName };
+        // Filtro de Data Local
+        if (data.date >= todayIso) {
+          const logDate = new Date(data.date);
+          const timeStr = logDate.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+          
+          if (logDate.getHours() < 15) {
+            mRound = { done: true, time: timeStr, staffName: data.staffName };
+          } else {
+            eRound = { done: true, time: timeStr, staffName: data.staffName };
+          }
         }
       });
 
@@ -86,7 +96,11 @@ export default function TemperatureForm() {
   };
 
   useEffect(() => {
-    const unsubEq = onSnapshot(collection(db, 'equipments'), (snapshot) => {
+    if (!companyId) return;
+
+    // FILTRO: Traz SÓ os equipamentos da sua empresa
+    const qEq = query(collection(db, 'equipments'), where('companyId', '==', companyId));
+    const unsubEq = onSnapshot(qEq, (snapshot) => {
       const eqList: Equipment[] = [];
       snapshot.forEach((doc) => {
         const data = doc.data() as Equipment;
@@ -95,7 +109,9 @@ export default function TemperatureForm() {
       setEquipments(eqList.sort((a, b) => a.name.localeCompare(b.name)));
     });
 
-    const unsubStaff = onSnapshot(collection(db, 'staff'), (snapshot) => {
+    // FILTRO: Traz SÓ os funcionários da sua empresa
+    const qStaff = query(collection(db, 'staff'), where('companyId', '==', companyId));
+    const unsubStaff = onSnapshot(qStaff, (snapshot) => {
       const sList: Staff[] = [];
       snapshot.forEach((doc) => sList.push({ id: doc.id, ...doc.data() } as Staff));
       setStaffList(sList);
@@ -104,7 +120,7 @@ export default function TemperatureForm() {
     fetchTodayStatus().then(() => setIsLoading(false));
 
     return () => { unsubEq(); unsubStaff(); };
-  }, []);
+  }, [companyId]);
 
   const handleTempChange = (id: string, value: string) => {
     setTemperatures(prev => ({ ...prev, [id]: value }));
@@ -128,7 +144,9 @@ export default function TemperatureForm() {
     }
     setIsManagingEq(true);
     try {
+      // CARIMBO: Máquina nova pertence a esta empresa
       await addDoc(collection(db, 'equipments'), {
+        companyId: companyId,
         name: newEqName.trim(),
         type: newEqType
       });
@@ -155,11 +173,22 @@ export default function TemperatureForm() {
     setIsExporting(true); setExportError('');
     try {
       const targetDate = new Date(exportMonth + '-01T00:00:00');
-      const start = startOfMonth(targetDate).toISOString(); const end = endOfMonth(targetDate).toISOString();
-      const q = query(collection(db, 'temperature_logs'), where('date', '>=', start), where('date', '<=', end));
+      const start = startOfMonth(targetDate).toISOString(); 
+      const end = endOfMonth(targetDate).toISOString();
+      
+      // FILTRO PDF: Pede as temps da empresa
+      const q = query(collection(db, 'temperature_logs'), where('companyId', '==', companyId));
       const querySnapshot = await getDocs(q);
       const logs: any[] = [];
-      querySnapshot.forEach((doc) => logs.push({ id: doc.id, ...doc.data() }));
+      
+      querySnapshot.forEach((doc) => {
+        const data = doc.data();
+        // Filtro Local
+        if (data.date >= start && data.date <= end) {
+          logs.push({ id: doc.id, ...data });
+        }
+      });
+      
       logs.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
       
       if (logs.length === 0) {
@@ -208,7 +237,9 @@ export default function TemperatureForm() {
         else if (eq.type === 'refrigeracao' && temp > 8) status = 'critical';
         else if (eq.type === 'quente' && temp < 60) status = 'critical';
 
+        // CARIMBO: O registo recebe a marca da empresa
         return addDoc(collection(db, 'temperature_logs'), {
+          companyId: companyId,
           equipment: eq.name,
           equipmentId: eq.id,
           temperature: temp,
@@ -238,7 +269,6 @@ export default function TemperatureForm() {
   return (
     <div className="max-w-4xl mx-auto pb-12 relative">
       
-      {/* MODAL: GERIR EQUIPAMENTOS RESTAURADO */}
       {showEqModal && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center z-50 p-4 animate-in fade-in">
           <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 max-h-[90vh] flex flex-col">
@@ -342,7 +372,6 @@ export default function TemperatureForm() {
       <form onSubmit={handleSubmit} className="space-y-6">
         <div className="bg-white rounded-xl shadow-sm border border-slate-100 overflow-hidden">
           
-          {/* CABEÇALHO DA TABELA COM O BOTÃO GERIR RESTAURADO */}
           <div className="p-4 bg-slate-50 border-b border-slate-100 flex justify-between items-center">
             <div className="flex items-center gap-2">
               <Thermometer className="text-blue-500" size={20} />
@@ -353,7 +382,6 @@ export default function TemperatureForm() {
             </button>
           </div>
           
-          {/* NOVO DESIGN: GRELHA DE CARTÕES (Adeus Scroll Infinito!) */}
           <div className="p-4 bg-slate-50/50">
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {equipments.map(eq => (

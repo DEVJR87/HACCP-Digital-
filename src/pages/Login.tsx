@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Mail, Lock, Store, Loader2, AlertCircle, ArrowRight, ShieldCheck } from 'lucide-react';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, setDoc, getDoc } from 'firebase/firestore'; // <-- Adicionado o getDoc
 import { auth, db } from '../lib/firebase';
 
 export default function Login() {
@@ -30,7 +30,7 @@ export default function Login() {
         const trialEndDate = new Date();
         trialEndDate.setDate(trialEndDate.getDate() + 7);
 
-        // Registo SaaS na Base de Dados (Falhará hoje devido à cota, mas a App já está protegida contra erros críticos)
+        // Registo SaaS na Base de Dados
         await setDoc(doc(db, 'companies', user.uid), {
           companyName: restaurantName,
           email: email,
@@ -41,7 +41,31 @@ export default function Login() {
         
         navigate('/');
       } else {
-        await signInWithEmailAndPassword(auth, email, password);
+        const userCredential = await signInWithEmailAndPassword(auth, email, password);
+        const user = userCredential.user;
+
+        // ====================================================================
+        // SISTEMA DE AUTO-CURA: Verifica se o cliente perdeu os dados de Teste
+        // ====================================================================
+        if (user.email !== 'geral@restauranteojunior.pt') {
+          const docRef = doc(db, 'companies', user.uid);
+          const docSnap = await getDoc(docRef);
+          
+          // Se o documento não existir (por falha de net ou cota antiga), recria-o!
+          if (!docSnap.exists()) {
+            const trialEndDate = new Date();
+            trialEndDate.setDate(trialEndDate.getDate() + 7);
+
+            await setDoc(docRef, {
+              companyName: `Restaurante (${email.split('@')[0]})`,
+              email: user.email,
+              status: 'trial',
+              trialEndsAt: trialEndDate.toISOString(),
+              createdAt: new Date().toISOString()
+            });
+          }
+        }
+        
         navigate('/');
       }
     } catch (err: any) {

@@ -4,6 +4,7 @@ import { collection, addDoc, onSnapshot, query, where, getDocs } from 'firebase/
 import { db } from '../lib/firebase';
 import { generateHACCPReportGoods } from '../lib/pdfGenerator';
 import { startOfMonth, endOfMonth } from 'date-fns';
+import { useAuth } from '../contexts/AuthContext'; // <-- 1. IMPORTAMOS O CÉREBRO AQUI
 
 interface Staff {
   id: string;
@@ -18,6 +19,8 @@ const getCurrentDateTimeLocal = () => {
 };
 
 export default function GoodsForm() {
+  const { companyId } = useAuth(); // <-- 2. PUXAMOS O CARIMBO DE SEGURANÇA DA EMPRESA
+
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [uniqueSuppliers, setUniqueSuppliers] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -38,19 +41,24 @@ export default function GoodsForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Estados para Exportação de PDF
-  const [exportMonth, setExportMonth] = useState(new Date().toISOString().slice(0, 7)); // Formato YYYY-MM
+  const [exportMonth, setExportMonth] = useState(new Date().toISOString().slice(0, 7)); 
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState('');
 
   useEffect(() => {
-    const unsubStaff = onSnapshot(collection(db, 'staff'), (snapshot) => {
+    if (!companyId) return; // Se não tem carimbo, aguarda.
+
+    // 3. FILTRO: Traz SÓ os funcionários da sua empresa!
+    const qStaff = query(collection(db, 'staff'), where('companyId', '==', companyId));
+    const unsubStaff = onSnapshot(qStaff, (snapshot) => {
       const sList: Staff[] = [];
       snapshot.forEach((doc) => sList.push({ id: doc.id, ...doc.data() } as Staff));
       setStaffList(sList);
     });
 
-    // Carregar todos os fornecedores únicos que já foram usados antes
-    const unsubGoods = onSnapshot(collection(db, 'goods_logs'), (snapshot) => {
+    // 4. FILTRO: Traz SÓ os fornecedores usados por si no passado
+    const qGoods = query(collection(db, 'goods_logs'), where('companyId', '==', companyId));
+    const unsubGoods = onSnapshot(qGoods, (snapshot) => {
       const suppliers = new Set<string>();
       snapshot.forEach((doc) => {
         const sup = doc.data().supplier;
@@ -61,26 +69,28 @@ export default function GoodsForm() {
     });
 
     return () => { unsubStaff(); unsubGoods(); };
-  }, []);
+  }, [companyId]); // Atualiza se a conta mudar
 
   const handleExportPDF = async () => {
     setIsExporting(true);
     setExportError('');
     try {
-      // Converte o "2026-04" para uma data real no dia 1
       const targetDate = new Date(exportMonth + '-01T00:00:00');
       const start = startOfMonth(targetDate).toISOString();
       const end = endOfMonth(targetDate).toISOString();
 
-      const q = query(
-        collection(db, 'goods_logs'),
-        where('date', '>=', start),
-        where('date', '<=', end)
-      );
-      
+      // TRUQUE ANTI-ERRO: Filtramos por empresa na Base de Dados e por Data na nossa Aplicação
+      const q = query(collection(db, 'goods_logs'), where('companyId', '==', companyId));
       const querySnapshot = await getDocs(q);
+      
       const logs: any[] = [];
-      querySnapshot.forEach((doc) => logs.push({ id: doc.id, ...doc.data() }));
+      querySnapshot.forEach((doc) => {
+        const data = doc.data();
+        // Filtro de data feito de forma inteligente para evitar erros de INDEX no Firebase
+        if (data.date >= start && data.date <= end) {
+          logs.push({ id: doc.id, ...data });
+        }
+      });
       
       logs.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
@@ -122,7 +132,9 @@ export default function GoodsForm() {
     setIsSubmitting(true);
 
     try {
+      // 5. CARIMBO: O novo registo de mercadoria recebe o selo da sua empresa
       await addDoc(collection(db, 'goods_logs'), {
+        companyId: companyId, 
         date: new Date(datetime).toISOString(),
         supplier,
         product,
@@ -137,7 +149,6 @@ export default function GoodsForm() {
 
       setSuccess(`"${product}" registado com sucesso!`);
       
-      // Limpa os dados, MAS mantém o Fornecedor, Data, Staff e PIN preenchidos!
       setProduct('');
       setBatch('');
       setTemperature('');
@@ -165,7 +176,6 @@ export default function GoodsForm() {
           <p className="text-slate-500">Registe a entrada de produtos e imprima as guias.</p>
         </div>
         
-        {/* Caixa de Exportação de PDF */}
         <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-xl flex items-center gap-3">
           <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-lg border border-emerald-100">
             <CalendarDays size={18} className="text-emerald-600" />
@@ -212,7 +222,6 @@ export default function GoodsForm() {
             </div>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Fornecedor *</label>
-              {/* O truque do Datalist para autocomplete! */}
               <input
                 type="text"
                 list="suppliers-list"

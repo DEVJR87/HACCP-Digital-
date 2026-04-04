@@ -4,6 +4,7 @@ import { collection, addDoc, onSnapshot, query, where, getDocs } from 'firebase/
 import { db } from '../lib/firebase';
 import { generateHACCPReportOils } from '../lib/pdfGenerator';
 import { startOfMonth, endOfMonth } from 'date-fns';
+import { useAuth } from '../contexts/AuthContext'; // <-- 1. IMPORTAMOS O CÉREBRO AQUI
 
 interface Equipment { id: string; name: string; type: string; }
 interface Staff { id: string; name: string; pin: string; }
@@ -18,6 +19,8 @@ const getCurrentMonthYYYYMM = () => {
 };
 
 export default function OilsForm() {
+  const { companyId } = useAuth(); // <-- 2. PUXAMOS O CARIMBO DE SEGURANÇA DA EMPRESA
+
   const [equipments, setEquipments] = useState<Equipment[]>([]);
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -34,35 +37,40 @@ export default function OilsForm() {
   const [success, setSuccess] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Estados do PDF
   const [exportMonth, setExportMonth] = useState(getCurrentMonthYYYYMM());
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState('');
 
-  // ESTADO INTELIGENTE DO DIA
   const [todayOils, setTodayOils] = useState<Record<string, any>>({});
 
   const fetchTodayStatus = async () => {
+    if (!companyId) return;
     try {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
-      const q = query(collection(db, 'oil_logs'), where('date', '>=', today.toISOString()));
+      const todayIso = today.toISOString();
+
+      // TRUQUE ANTI-ERRO: Pedimos ao Firebase SÓ a nossa empresa
+      const q = query(collection(db, 'oil_logs'), where('companyId', '==', companyId));
       const snap = await getDocs(q);
       
       const logs: Record<string, any> = {};
       snap.forEach(doc => {
         const data = doc.data();
-        const logDate = new Date(data.date);
         
-        // Se houver mais que um no mesmo dia, guarda o último
-        if (!logs[data.equipmentId] || logs[data.equipmentId].timestamp < logDate.getTime()) {
-            logs[data.equipmentId] = {
-              time: logDate.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }),
-              staffName: data.staffName,
-              evaluation: data.evaluation,
-              polar: data.polarCompounds,
-              timestamp: logDate.getTime()
-            };
+        // E filtramos a data SÓ de hoje na aplicação
+        if (data.date >= todayIso) {
+          const logDate = new Date(data.date);
+          
+          if (!logs[data.equipmentId] || logs[data.equipmentId].timestamp < logDate.getTime()) {
+              logs[data.equipmentId] = {
+                time: logDate.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }),
+                staffName: data.staffName,
+                evaluation: data.evaluation,
+                polar: data.polarCompounds,
+                timestamp: logDate.getTime()
+              };
+          }
         }
       });
       setTodayOils(logs);
@@ -72,7 +80,11 @@ export default function OilsForm() {
   };
 
   useEffect(() => {
-    const unsubEq = onSnapshot(collection(db, 'equipments'), (snapshot) => {
+    if (!companyId) return; // Aguarda até saber a empresa
+
+    // 3. FILTRO: Traz SÓ as fritadeiras da sua empresa
+    const qEq = query(collection(db, 'equipments'), where('companyId', '==', companyId));
+    const unsubEq = onSnapshot(qEq, (snapshot) => {
       const eqList: Equipment[] = [];
       snapshot.forEach((doc) => {
         const data = doc.data() as Equipment;
@@ -81,7 +93,9 @@ export default function OilsForm() {
       setEquipments(eqList.sort((a, b) => a.name.localeCompare(b.name)));
     });
 
-    const unsubStaff = onSnapshot(collection(db, 'staff'), (snapshot) => {
+    // 4. FILTRO: Traz SÓ os funcionários da sua empresa
+    const qStaff = query(collection(db, 'staff'), where('companyId', '==', companyId));
+    const unsubStaff = onSnapshot(qStaff, (snapshot) => {
       const sList: Staff[] = [];
       snapshot.forEach((doc) => sList.push({ id: doc.id, ...doc.data() } as Staff));
       setStaffList(sList);
@@ -90,17 +104,26 @@ export default function OilsForm() {
     fetchTodayStatus().then(() => setIsLoading(false));
 
     return () => { unsubEq(); unsubStaff(); };
-  }, []);
+  }, [companyId]);
 
   const handleExportPDF = async () => {
     setIsExporting(true); setExportError('');
     try {
       const targetDate = new Date(exportMonth + '-01T00:00:00');
       const start = startOfMonth(targetDate).toISOString(); const end = endOfMonth(targetDate).toISOString();
-      const q = query(collection(db, 'oil_logs'), where('date', '>=', start), where('date', '<=', end));
+      
+      // FILTRO SEGURO PARA O PDF
+      const q = query(collection(db, 'oil_logs'), where('companyId', '==', companyId));
       const querySnapshot = await getDocs(q);
       const logs: any[] = [];
-      querySnapshot.forEach((doc) => logs.push({ id: doc.id, ...doc.data() }));
+      
+      querySnapshot.forEach((doc) => {
+        const data = doc.data();
+        if (data.date >= start && data.date <= end) {
+          logs.push({ id: doc.id, ...data });
+        }
+      });
+      
       logs.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
       
       if (logs.length === 0) {
@@ -134,7 +157,9 @@ export default function OilsForm() {
       let status = 'ok';
       if (polarValue > 24 || evaluation === 'Mau') status = 'critical';
 
+      // 5. CARIMBO: Associa o registo à empresa do utilizador
       await addDoc(collection(db, 'oil_logs'), {
+        companyId: companyId,
         equipment: eq.name,
         equipmentId: eq.id,
         evaluation,
@@ -149,7 +174,7 @@ export default function OilsForm() {
       setSuccess('Avaliação de óleo registada com sucesso!');
       setSelectedEq(''); setPolarCompounds(''); setPin(''); setEvaluation('Bom'); setAction('Nenhuma');
       
-      await fetchTodayStatus(); // Atualiza o painel!
+      await fetchTodayStatus(); 
       
       setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
@@ -168,7 +193,6 @@ export default function OilsForm() {
         <p className="text-slate-500">Registe a qualidade dos óleos de fritura.</p>
       </div>
 
-      {/* ZONA DE EXPORTAR PDF */}
       <div className="bg-amber-50 border-2 border-amber-200 p-4 rounded-xl mb-6 shadow-sm">
         <h3 className="text-amber-900 font-bold mb-3 flex items-center gap-2"><FileDown size={18} /> Exportar Relatório em PDF</h3>
         <div className="flex flex-col sm:flex-row items-center gap-3">
@@ -183,7 +207,6 @@ export default function OilsForm() {
         {exportError && <p className="mt-3 text-sm text-red-600 font-medium flex items-center gap-1"><AlertCircle size={16} /> {exportError}</p>}
       </div>
 
-      {/* PAINEL INTELIGENTE DE ESTADO */}
       <div className="mb-8 bg-amber-50/50 border border-amber-100 rounded-xl p-4 shadow-sm">
         <h3 className="text-sm font-bold text-amber-900 mb-3 flex items-center gap-2">
           <AlertCircle size={16} /> Fritadeiras Avaliadas Hoje

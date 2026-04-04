@@ -1,6 +1,7 @@
-import { ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
 import Layout from './components/Layout';
+import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import TemperatureForm from './pages/TemperatureForm';
 import OilsForm from './pages/OilsForm';
@@ -8,22 +9,26 @@ import GoodsForm from './pages/GoodsForm';
 import CleaningForm from './pages/CleaningForm';
 import ExternalServicesForm from './pages/ExternalServicesForm';
 import TechnicalSheets from './pages/TechnicalSheets';
-import Login from './pages/Login';
 import Staff from './pages/Staff';
-import { AuthProvider, useAuth } from './contexts/AuthContext';
+import AdminDashboard from './pages/AdminDashboard'; // <-- NOVO: O seu Painel de Comando
 
-function ProtectedRoute({ children }: { children: ReactNode }) {
-  const { currentUser } = useAuth();
+// Componente de Segurança: Garante que ninguém acede à App sem Login
+const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
+  const { currentUser, loading } = useAuth();
+  if (loading) return null;
   if (!currentUser) return <Navigate to="/login" />;
   return <>{children}</>;
-}
+};
 
 export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
         <Routes>
+          {/* Rota Pública */}
           <Route path="/login" element={<Login />} />
+          
+          {/* Rotas Privadas (Protegidas pelo Layout e Autenticação) */}
           <Route path="/" element={<ProtectedRoute><Layout /></ProtectedRoute>}>
             <Route index element={<Dashboard />} />
             <Route path="temperaturas" element={<TemperatureForm />} />
@@ -33,6 +38,9 @@ export default function App() {
             <Route path="pragas" element={<ExternalServicesForm />} />
             <Route path="fichas" element={<TechnicalSheets />} />
             <Route path="equipa" element={<Staff />} />
+            
+            {/* NOVO: A Rota Secreta do CEO */}
+            <Route path="admin" element={<AdminDashboard />} />
           </Route>
         </Routes>
       </BrowserRouter>

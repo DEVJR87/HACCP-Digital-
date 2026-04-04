@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { Save, AlertCircle, Clock, CheckCircle2, Bug, Camera, FileText, Loader2, Image as ImageIcon, X, CalendarOff, Edit2, Trash2, FileDown, FileArchive, Link as LinkIcon, ExternalLink, Upload } from 'lucide-react';
-import { collection, addDoc, onSnapshot, query, orderBy, doc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { collection, addDoc, onSnapshot, query, where, doc, updateDoc, deleteDoc } from 'firebase/firestore'; // <-- Removemos o orderBy daqui
 import { db } from '../lib/firebase';
+import { useAuth } from '../contexts/AuthContext';
 
 interface ServiceRecord {
   id: string;
@@ -22,6 +23,8 @@ const getCurrentDateTimeLocal = () => {
 };
 
 export default function ExternalServicesForm() {
+  const { companyId } = useAuth();
+
   const [records, setRecords] = useState<ServiceRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -55,15 +58,26 @@ export default function ExternalServicesForm() {
   ];
 
   useEffect(() => {
-    const q = query(collection(db, 'external_services'), orderBy('date', 'desc'));
+    if (!companyId) return;
+
+    // PEDIMOS AO FIREBASE APENAS PARA FILTRAR A EMPRESA
+    const q = query(
+      collection(db, 'external_services'), 
+      where('companyId', '==', companyId)
+    );
+    
     const unsub = onSnapshot(q, (snapshot) => {
       const recs: ServiceRecord[] = [];
       snapshot.forEach((doc) => recs.push({ id: doc.id, ...doc.data() } as ServiceRecord));
+      
+      // E AQUI, A NOSSA APP FAZ A ORDENAÇÃO POR DATAS (Mais rápido e sem erros!)
+      recs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      
       setRecords(recs);
       setIsLoading(false);
     });
     return () => unsub();
-  }, []);
+  }, [companyId]);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -127,6 +141,7 @@ export default function ExternalServicesForm() {
 
     try {
       const payload = {
+        companyId: companyId, // <-- CARIMBO MANTIDO
         date: new Date(datetime).toISOString(),
         validUntil: validUntil ? new Date(validUntil).toISOString() : null,
         type: serviceType, company, observations,
@@ -157,6 +172,16 @@ export default function ExternalServicesForm() {
     setExternalLink(rec.externalLink || '');
     setFileData(rec.image); setFileType(rec.fileType || (rec.image?.startsWith('data:application/pdf') ? 'pdf' : 'image'));
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDelete = async (id: string) => {
+    if (window.confirm('Tem a certeza que deseja apagar este certificado? Esta ação é irreversível.')) {
+      try {
+        await deleteDoc(doc(db, 'external_services', id));
+      } catch (err) {
+        console.error('Erro ao apagar', err);
+      }
+    }
   };
 
   const downloadFile = (base64Data: string, companyName: string, type: 'pdf' | 'zip') => {
@@ -279,7 +304,6 @@ export default function ExternalServicesForm() {
 
                   <h3 className="font-bold text-slate-800 mb-1">{rec.company}</h3>
                   
-                  {/* A BELEZA FOI RESTAURADA AQUI */}
                   {rec.validUntil && (
                     <p className={`text-sm font-bold mb-2 ${isExpired ? 'text-red-600' : 'text-emerald-600'}`}>
                       {isExpired ? '⚠️ Expirado desde:' : '✓ Válido até:'} {new Date(rec.validUntil).toLocaleDateString('pt-PT')}

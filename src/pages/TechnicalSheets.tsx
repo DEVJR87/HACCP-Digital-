@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { Save, AlertCircle, CheckCircle2, FileText, Loader2, Image as ImageIcon, X, Edit2, Trash2, Building, Upload, FileDown, FileArchive, Link as LinkIcon, ExternalLink } from 'lucide-react';
-import { collection, addDoc, onSnapshot, query, orderBy, doc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { collection, addDoc, onSnapshot, query, where, doc, updateDoc, deleteDoc } from 'firebase/firestore'; // <-- where adicionado, orderBy removido
 import { db } from '../lib/firebase';
+import { useAuth } from '../contexts/AuthContext'; // <-- 1. IMPORTAMOS O CÉREBRO AQUI
 
 interface TechnicalSheet {
   id: string;
@@ -10,10 +11,12 @@ interface TechnicalSheet {
   supplier: string;
   fileData: string | null;
   fileType: 'image' | 'pdf' | 'zip' | null;
-  externalLink?: string; // NOVO CAMPO PARA LINKS DO GOOGLE DRIVE
+  externalLink?: string; 
 }
 
 export default function TechnicalSheets() {
+  const { companyId } = useAuth(); // <-- 2. PUXAMOS O CARIMBO DA EMPRESA
+
   const [records, setRecords] = useState<TechnicalSheet[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   
@@ -24,7 +27,7 @@ export default function TechnicalSheets() {
   const [supplier, setSupplier] = useState('');
   const [fileData, setFileData] = useState<string | null>(null);
   const [fileType, setFileType] = useState<'image' | 'pdf' | 'zip' | null>(null);
-  const [externalLink, setExternalLink] = useState(''); // ESTADO DO LINK
+  const [externalLink, setExternalLink] = useState(''); 
   
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -34,15 +37,23 @@ export default function TechnicalSheets() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const q = query(collection(db, 'technical_sheets'), orderBy('product', 'asc'));
+    if (!companyId) return; // Se não tem carimbo, aguarda.
+
+    // 3. FILTRO: Pede ao Firebase SÓ as fichas desta empresa
+    const q = query(collection(db, 'technical_sheets'), where('companyId', '==', companyId));
+    
     const unsub = onSnapshot(q, (snapshot) => {
       const recs: TechnicalSheet[] = [];
       snapshot.forEach((doc) => recs.push({ id: doc.id, ...doc.data() } as TechnicalSheet));
+      
+      // TRUQUE ANTI-ERRO: Ordenamos os produtos por ordem alfabética aqui na aplicação!
+      recs.sort((a, b) => a.product.localeCompare(b.product));
+      
       setRecords(recs);
       setIsLoading(false);
     });
     return () => unsub();
-  }, []);
+  }, [companyId]);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -50,7 +61,6 @@ export default function TechnicalSheets() {
 
     setError('');
 
-    // Se for PDF
     if (file.type === 'application/pdf') {
       if (file.size > 800 * 1024) { 
         setError('Este PDF tem mais de 800KB. Por favor, coloque-o no Google Drive e use a caixa de "Link da Nuvem" abaixo.');
@@ -63,7 +73,6 @@ export default function TechnicalSheets() {
         setFileType('pdf');
       };
     } 
-    // Se for ZIP
     else if (file.type === 'application/zip' || file.type === 'application/x-zip-compressed' || file.name.endsWith('.zip')) {
       if (file.size > 800 * 1024) { 
         setError('Este ficheiro ZIP tem mais de 800KB. Por favor, coloque-o no Google Drive e use a caixa de "Link da Nuvem" abaixo.');
@@ -76,7 +85,6 @@ export default function TechnicalSheets() {
         setFileType('zip');
       };
     }
-    // Se for Imagem
     else if (file.type.startsWith('image/')) {
       const reader = new FileReader();
       reader.readAsDataURL(file);
@@ -124,7 +132,9 @@ export default function TechnicalSheets() {
     setIsSubmitting(true);
 
     try {
+      // 4. CARIMBO: Associa a ficha técnica à sua empresa
       const payload = {
+        companyId: companyId,
         date,
         product,
         supplier,
@@ -225,7 +235,6 @@ export default function TechnicalSheets() {
             <input type="date" className="w-full md:w-1/2 p-3 border border-slate-200 rounded-lg focus:ring-2 focus:ring-cyan-500 outline-none" value={date} onChange={(e) => setDate(e.target.value)} />
           </div>
 
-          {/* ZONA DE ANEXO DIRETO OU LINK EXTERNO */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-6">
             <div className="p-4 border-2 border-dashed border-cyan-200 rounded-xl bg-cyan-50/50 flex flex-col justify-center">
               <label className="block text-sm font-bold text-cyan-900 mb-3 flex items-center gap-2">
@@ -281,7 +290,6 @@ export default function TechnicalSheets() {
         </div>
       </form>
 
-      {/* ARQUIVO DE FICHAS TÉCNICAS */}
       <div>
         <h2 className="text-xl font-bold text-slate-900 mb-4 flex items-center gap-2"><FileText className="text-slate-700"/> Arquivo de Fichas</h2>
         {isLoading ? (
@@ -304,7 +312,6 @@ export default function TechnicalSheets() {
                 <p className="text-sm font-medium text-cyan-700 flex items-center gap-1.5 mb-4"><Building size={14}/> {rec.supplier}</p>
                 
                 <div className="mt-auto space-y-2">
-                  {/* BOTÃO DO ANEXO DIRETO */}
                   {rec.fileData && (
                     rec.fileType === 'pdf' || rec.fileType === 'zip' ? (
                       <button onClick={() => downloadFile(rec.fileData!, rec.product, rec.fileType as 'pdf' | 'zip')} className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-bold border transition-colors ${rec.fileType === 'zip' ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200' : 'bg-red-50 hover:bg-red-100 text-red-700 border-red-200'}`}>
@@ -318,7 +325,6 @@ export default function TechnicalSheets() {
                     )
                   )}
 
-                  {/* BOTÃO DO LINK DO GOOGLE DRIVE */}
                   {rec.externalLink && (
                     <a href={rec.externalLink} target="_blank" rel="noopener noreferrer" className="w-full flex items-center justify-center gap-2 bg-blue-50 hover:bg-blue-100 text-blue-700 py-2.5 rounded-lg text-sm font-bold border border-blue-200 transition-colors">
                       <ExternalLink size={16} /> Abrir Link da Nuvem

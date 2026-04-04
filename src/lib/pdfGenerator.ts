@@ -1,5 +1,26 @@
 import { format } from 'date-fns';
 import { pt } from 'date-fns/locale';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from './firebase';
+
+// ------------------------------------------------------------------
+// FUNÇÃO INTELIGENTE: DESCOBRE O NOME DO RESTAURANTE (SaaS)
+// ------------------------------------------------------------------
+const getCompanyName = async (logs: any[]) => {
+  let companyName = "Restaurante O Júnior"; // O seu por defeito!
+  
+  if (logs.length > 0 && logs[0].companyId && logs[0].companyId !== 'master_junior') {
+    try {
+      const companyDoc = await getDoc(doc(db, 'companies', logs[0].companyId));
+      if (companyDoc.exists() && companyDoc.data().companyName) {
+        companyName = companyDoc.data().companyName;
+      }
+    } catch (error) {
+      console.error("Erro ao buscar o nome da empresa", error);
+    }
+  }
+  return companyName;
+};
 
 // ------------------------------------------------------------------
 // OPÇÃO 1: UM ÚNICO PDF COM TODOS OS EQUIPAMENTOS (TEMPERATURAS)
@@ -8,13 +29,14 @@ export const generateHACCPReportCombined = async (month: Date, temperatureLogs: 
   const { default: jsPDF } = await import('jspdf');
   const { default: autoTable } = await import('jspdf-autotable');
 
+  const companyName = await getCompanyName(temperatureLogs);
   const doc = new jsPDF();
   
   doc.setFontSize(18);
   doc.text('Relatório HACCP - Controlo de Temperaturas', 14, 22);
   doc.setFontSize(11);
   doc.text(`Mês/Ano: ${format(month, 'MMMM yyyy', { locale: pt }).toUpperCase()}`, 14, 30);
-  doc.text(`Estabelecimento: Restaurante o junior`, 14, 36);
+  doc.text(`Estabelecimento: ${companyName}`, 14, 36);
 
   const groupedLogs: { [key: string]: any[] } = {};
   temperatureLogs.forEach(log => {
@@ -81,12 +103,14 @@ export const generateHACCPReportSingleEquipment = async (month: Date, temperatur
   const logs = temperatureLogs.filter(log => log.equipment === equipmentName);
   if (logs.length === 0) return;
 
+  const companyName = await getCompanyName(logs);
   const doc = new jsPDF();
+  
   doc.setFontSize(18);
   doc.text('Relatório HACCP - Controlo de Temperaturas', 14, 22);
   doc.setFontSize(11);
   doc.text(`Mês/Ano: ${format(month, 'MMMM yyyy', { locale: pt }).toUpperCase()}`, 14, 30);
-  doc.text(`Estabelecimento: Restaurante o junior`, 14, 36);
+  doc.text(`Estabelecimento: ${companyName}`, 14, 36);
   doc.setFontSize(12);
   doc.setFont("helvetica", "bold");
   doc.text(`Equipamento: ${equipmentName}`, 14, 45);
@@ -135,13 +159,14 @@ export const generateHACCPReportOils = async (month: Date, oilLogs: any[]) => {
   const { default: jsPDF } = await import('jspdf');
   const { default: autoTable } = await import('jspdf-autotable');
 
+  const companyName = await getCompanyName(oilLogs);
   const doc = new jsPDF();
   
   doc.setFontSize(18);
   doc.text('Relatório HACCP - Controlo de Óleos de Fritura', 14, 22);
   doc.setFontSize(11);
   doc.text(`Mês/Ano: ${format(month, 'MMMM yyyy', { locale: pt }).toUpperCase()}`, 14, 30);
-  doc.text(`Estabelecimento: Restaurante o junior`, 14, 36);
+  doc.text(`Estabelecimento: ${companyName}`, 14, 36);
 
   const tableColumn = ["Data/Hora", "Fritadeira", "Avaliação Visual", "% Polares", "Ação Tomada", "Funcionário"];
   const tableRows = oilLogs.map(log => [
@@ -187,13 +212,14 @@ export const generateHACCPReportGoods = async (month: Date, goodsLogs: any[]) =>
   const { default: jsPDF } = await import('jspdf');
   const { default: autoTable } = await import('jspdf-autotable');
 
+  const companyName = await getCompanyName(goodsLogs);
   const doc = new jsPDF('landscape'); 
   
   doc.setFontSize(18);
   doc.text('Relatório HACCP - Receção de Mercadorias', 14, 22);
   doc.setFontSize(11);
   doc.text(`Mês/Ano: ${format(month, 'MMMM yyyy', { locale: pt }).toUpperCase()}`, 14, 30);
-  doc.text(`Estabelecimento: Restaurante o junior`, 14, 36);
+  doc.text(`Estabelecimento: ${companyName}`, 14, 36);
 
   const tableColumn = ["Data/Hora", "Fornecedor", "Produto", "Lote/Validade", "Temp.", "Estado", "Ação Corretiva", "Funcionário"];
   const tableRows = goodsLogs.map(log => [
@@ -241,13 +267,14 @@ export const generateHACCPReportCleaning = async (month: Date, cleaningLogs: any
   const { default: jsPDF } = await import('jspdf');
   const { default: autoTable } = await import('jspdf-autotable');
 
+  const companyName = await getCompanyName(cleaningLogs);
   const doc = new jsPDF('landscape'); 
   
   doc.setFontSize(18);
   doc.text('Relatório HACCP - Plano de Higienização', 14, 22);
   doc.setFontSize(11);
   doc.text(`Mês/Ano: ${format(month, 'MMMM yyyy', { locale: pt }).toUpperCase()}`, 14, 30);
-  doc.text(`Estabelecimento: Restaurante o junior`, 14, 36);
+  doc.text(`Estabelecimento: ${companyName}`, 14, 36);
   
   doc.setFontSize(12);
   doc.setFont("helvetica", "bold");
@@ -258,7 +285,7 @@ export const generateHACCPReportCleaning = async (month: Date, cleaningLogs: any
     format(new Date(log.date), 'dd/MM/yyyy'),
     format(new Date(log.date), 'HH:mm'),
     log.area,
-    (log.tasks || []).join(', '), // Correção de segurança para evitar ecrã branco
+    (log.tasks || []).join(', '), 
     log.staffName || 'Não registado'
   ]);
 
@@ -267,7 +294,7 @@ export const generateHACCPReportCleaning = async (month: Date, cleaningLogs: any
     head: [tableColumn],
     body: tableRows,
     theme: 'grid',
-    headStyles: { fillColor: [147, 51, 234] }, // Cor roxa
+    headStyles: { fillColor: [147, 51, 234] }, 
     styles: { fontSize: 9 },
     alternateRowStyles: { fillColor: [250, 245, 255] }
   });
