@@ -17,7 +17,6 @@ export default function Dashboard() {
   
   const [showModal, setShowModal] = useState(false);
   const [showUpgradeModal, setShowUpgradeModal] = useState(false); 
-  const [showSaaSModal, setShowSaaSModal] = useState(false); // NOVO: Modal Premium para SaaS
   
   const [equipments, setEquipments] = useState<string[]>([]);
   const [selectedEq, setSelectedEq] = useState('');
@@ -66,11 +65,8 @@ export default function Dashboard() {
   const fetchDashboardData = async () => {
     if (!companyId) return;
     try {
-      // CORREÇÃO DO BUG DE FUSO HORÁRIO (Timezone Fix)
-      // Em vez de usar 00:00 UTC, criamos a string de "hoje" na hora local exata (pt-PT).
       const todayStr = new Date().toLocaleDateString('pt-PT');
       
-      // Puxamos as últimas 48h para ter a certeza que nenhum fuso horário escapa
       const fetchStart = new Date();
       fetchStart.setDate(fetchStart.getDate() - 2); 
       const fetchStartIso = fetchStart.toISOString();
@@ -128,7 +124,6 @@ export default function Dashboard() {
       const staffSnap = await getDocs(qStaff);
       setStaffList(staffSnap.docs.map(d => ({ id: d.id, ...d.data() })));
 
-      // CORREÇÃO: Avisos Críticos - Há quantos dias não há registos (Hora Local)
       const qLastTemp = query(collection(db, 'temperature_logs'), where('companyId', '==', companyId), orderBy('date', 'desc'), limit(1));
       const snapLastTemp = await getDocs(qLastTemp);
       if (!snapLastTemp.empty) {
@@ -449,35 +444,6 @@ export default function Dashboard() {
     } catch (err) { setClosedError('Erro ao registar o encerramento da loja.'); } finally { setIsClosingDay(false); }
   };
 
-  const handlePrepareForSaaS = async () => {
-    setShowSaaSModal(false); // Fecha o modal
-    setIsGenerating(true);
-    setGenerationError('');
-    try {
-      const collectionsToMigrate = ['temperature_logs', 'oil_logs', 'goods_logs', 'cleaning_logs', 'equipments', 'staff', 'external_services', 'technical_sheets'];
-      let updatedCount = 0;
-
-      for (const colName of collectionsToMigrate) {
-        const snap = await getDocs(collection(db, colName));
-        const promises = snap.docs.map(d => {
-          const data = d.data();
-          if (!data.companyId) {
-            updatedCount++;
-            return updateDoc(doc(db, colName, d.id), { companyId: 'master_junior' });
-          }
-          return Promise.resolve();
-        });
-        await Promise.all(promises);
-      }
-      
-      setSuccessMessage(`Fase 1 Concluída! Base de dados preparada para o formato SaaS. ${updatedCount} registos foram protegidos e associados à sua conta Mestre.`);
-    } catch(err: any) {
-      setGenerationError("Erro ao preparar base de dados: " + err.message);
-    } finally {
-      setIsGenerating(false);
-    }
-  };
-
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12 relative">
       
@@ -496,22 +462,6 @@ export default function Dashboard() {
           <button onClick={() => setShowUpgradeModal(true)} className="bg-white text-blue-700 hover:bg-blue-50 px-6 py-3 rounded-xl font-bold shadow-sm transition-colors whitespace-nowrap flex items-center gap-2">
             Ver Planos <ArrowRight size={18} />
           </button>
-        </div>
-      )}
-
-      {/* NOVO MODAL SAAS (Substitui o window.confirm) */}
-      {showSaaSModal && (
-        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-[100] p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-8 text-center border border-slate-100 relative overflow-hidden">
-            <div className="absolute -right-4 -top-4 bg-indigo-50 w-24 h-24 rounded-full"></div>
-            <div className="w-20 h-20 bg-indigo-100 text-indigo-600 rounded-full flex items-center justify-center mx-auto mb-6 shadow-inner relative z-10"><Database size={40} /></div>
-            <h3 className="text-2xl font-black text-slate-900 mb-3 relative z-10">Proteção de Dados (SaaS)</h3>
-            <p className="text-slate-500 mb-8 font-medium relative z-10">Este processo vai carimbar todos os dados atuais com o seu ID mestre para proteger a sua conta e isolá-la de futuros clientes. Deseja avançar?</p>
-            <div className="flex gap-3 relative z-10">
-              <button onClick={() => setShowSaaSModal(false)} className="flex-1 py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition-colors">Cancelar</button>
-              <button onClick={handlePrepareForSaaS} className="flex-1 py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold transition-colors shadow-lg shadow-indigo-600/30">Sim, Proteger</button>
-            </div>
-          </div>
         </div>
       )}
 
@@ -657,16 +607,7 @@ export default function Dashboard() {
                 </div>
                 <div>
                   <label className="block text-sm font-bold text-slate-700 mb-1 flex items-center gap-1"><KeyRound size={14}/> PIN</label>
-                  <input 
-                    type="password" 
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    maxLength={4} 
-                    className="w-full p-2.5 border rounded-lg text-center tracking-widest font-mono" 
-                    placeholder="••••" 
-                    value={closedPin} 
-                    onChange={(e) => setClosedPin(e.target.value)} 
-                  />
+                  <input type="password" maxLength={4} className="w-full p-2.5 border rounded-lg text-center tracking-widest font-mono" placeholder="••••" value={closedPin} onChange={(e) => setClosedPin(e.target.value)} />
                 </div>
               </div>
             </div>
@@ -704,7 +645,7 @@ export default function Dashboard() {
         <div className="flex items-center gap-4">
           <img src="/logo.png" alt="Logótipo O Júnior" className="w-28 h-28 object-contain rounded-xl shadow-sm bg-white p-2 border border-slate-100" />
           <div>
-            <h1 className="text-2xl font-bold text-slate-900 cursor-pointer select-none" onClick={handleTitleClick} title="Menu secreto">Visão Geral</h1>
+            <h1 className="text-2xl font-bold text-slate-900 cursor-pointer select-none" onClick={handleTitleClick}>Visão Geral</h1>
             <p className="text-slate-500">Resumo do estado HACCP do seu estabelecimento.</p>
           </div>
         </div>
@@ -847,11 +788,6 @@ export default function Dashboard() {
                 <button onClick={runAudit} disabled={isAuditing} className="bg-slate-800 hover:bg-slate-700 text-emerald-400 px-5 py-3 rounded-xl font-bold flex items-center gap-2 text-sm transition-colors border border-slate-700 shadow-md">
                   {isAuditing ? <Loader2 size={18} className="animate-spin" /> : <Search size={18} />}
                   Auditar Falhas (Este Ano)
-                </button>
-
-                <button onClick={() => setShowSaaSModal(true)} disabled={isGenerating} className="bg-slate-800 hover:bg-indigo-900 text-indigo-400 hover:text-indigo-200 px-5 py-3 rounded-xl font-bold flex items-center gap-2 text-sm transition-colors border border-slate-700 hover:border-indigo-500 shadow-md">
-                  {isGenerating ? <Loader2 size={18} className="animate-spin" /> : <Database size={18} />}
-                  Preparar App para SaaS (Proteger)
                 </button>
               </div>
 
