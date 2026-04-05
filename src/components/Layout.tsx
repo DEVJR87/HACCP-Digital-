@@ -14,26 +14,31 @@ export default function Layout() {
   const [companyStatus, setCompanyStatus] = useState<any>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
 
-  // NOVO: Estado para monitorizar a ligação à base de dados
-  const [isOnline, setIsOnline] = useState(true);
+  // NOVO: Estado para monitorizar a ligação (Nativo do Navegador)
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
 
   useEffect(() => {
-    // SENSOR DE LIGAÇÃO AO FIREBASE
-    const connectedRef = doc(db, '.info/connected');
-    const unsubConn = onSnapshot(connectedRef, (snap) => {
-      if (snap.data()?.connected === true) {
-        setIsOnline(true);
-      } else {
-        setIsOnline(false);
-      }
-    });
+    // SENSOR DE LIGAÇÃO NATIVO (Não gasta leituras do Firebase)
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
 
     if (companyId === 'master_junior') {
       setLoadingStatus(false);
-      return () => unsubConn();
+      return () => {
+        window.removeEventListener('online', handleOnline);
+        window.removeEventListener('offline', handleOffline);
+      };
     }
     
-    if (!companyId) return () => unsubConn();
+    if (!companyId) {
+      return () => {
+        window.removeEventListener('online', handleOnline);
+        window.removeEventListener('offline', handleOffline);
+      };
+    }
 
     const unsubStatus = onSnapshot(doc(db, 'companies', companyId), (docSnap) => {
       if (docSnap.exists()) {
@@ -45,7 +50,8 @@ export default function Layout() {
     });
 
     return () => {
-      unsubConn();
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
       unsubStatus();
     };
   }, [companyId]);
