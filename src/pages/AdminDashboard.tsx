@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
-import { collection, getDocs, doc, updateDoc } from 'firebase/firestore';
+import { collection, getDocs, doc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
-import { Shield, Crown, Ban, Clock, Search, X, Loader2, AlertTriangle, Building, Mail, Calendar, Star, Users, CalendarPlus, MoreVertical, CalendarDays, Save, CalendarClock } from 'lucide-react';
+import { Shield, Crown, Ban, Clock, Search, X, Loader2, AlertTriangle, Building, Mail, Calendar, Star, Users, CalendarPlus, MoreVertical, CalendarDays, Save, CalendarClock, Trash2 } from 'lucide-react';
 
 interface CompanyData {
   id: string;
@@ -70,6 +70,22 @@ export default function AdminDashboard() {
       setSelectedCompany(null);
     } catch (err) {
       alert("Erro ao atualizar o cliente na base de dados.");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleDeleteCompany = async (id: string) => {
+    if (!window.confirm("Tem a certeza absoluta que deseja apagar este cliente? Esta ação apagará o perfil da base de dados e ele desaparecerá deste painel.")) return;
+    
+    setActionLoading(true);
+    try {
+      await deleteDoc(doc(db, 'companies', id));
+      setCompanies(prev => prev.filter(c => c.id !== id));
+      setSelectedCompany(null);
+    } catch (err) {
+      alert("Erro ao apagar o cliente da base de dados.");
+      console.error(err);
     } finally {
       setActionLoading(false);
     }
@@ -202,6 +218,16 @@ export default function AdminDashboard() {
               <button onClick={() => handleUpdateStatus(selectedCompany.id, 'suspended')} disabled={actionLoading} className="flex-1 bg-red-950/50 hover:bg-red-900 text-red-400 hover:text-white py-3.5 rounded-xl font-bold flex flex-col justify-center items-center gap-0.5 transition-all border border-red-900/50 hover:border-red-500 disabled:opacity-50">
                 <span className="flex items-center gap-2 text-sm"><Ban size={18} /> Bloquear Conta</span>
                 <span className="text-[10px] font-bold opacity-70 uppercase tracking-widest">(Falta Pagamento)</span>
+              </button>
+            </div>
+            
+            <div className="mt-4 pt-4 border-t border-slate-800/50 flex justify-center">
+              <button 
+                onClick={() => handleDeleteCompany(selectedCompany.id)} 
+                disabled={actionLoading} 
+                className="text-slate-500 hover:text-red-500 flex items-center gap-2 text-xs font-bold uppercase tracking-widest transition-colors"
+              >
+                <Trash2 size={14} /> Apagar Cliente do Painel
               </button>
             </div>
             {actionLoading && <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center rounded-3xl z-10"><Loader2 className="animate-spin text-amber-400 drop-shadow-[0_0_10px_rgba(251,191,36,0.5)]" size={48}/></div>}
