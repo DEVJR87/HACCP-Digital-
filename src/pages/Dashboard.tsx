@@ -50,10 +50,14 @@ export default function Dashboard() {
   const [isClosingDay, setIsClosingDay] = useState(false);
   const [closedError, setClosedError] = useState('');
 
+  // A FUNÇÃO RESTAURADA QUE EU TINHA APAGADO SEM QUERER!
   const handleTitleClick = () => {
     setDevClickCount(prev => prev + 1);
     if (devClickCount >= 6) { setShowDevPanel(true); setDevClickCount(0); }
   };
+
+  // ESTADO PARA O RELÓGIO EM TEMPO REAL
+  const [now, setNow] = useState(new Date());
 
   const [stats, setStats] = useState({
     temperaturas: 0, alertas: 0, oleos: 0, alertasOleos: 0, mercadorias: 0, alertasMercadorias: 0, limpezas: 0
@@ -61,6 +65,14 @@ export default function Dashboard() {
 
   const [diasSemRegisto, setDiasSemRegisto] = useState<number>(0);
   const [docsAExpirar, setDocsAExpirar] = useState<any[]>([]);
+
+  // EFEITO PARA ATUALIZAR O RELÓGIO A CADA SEGUNDO
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(new Date());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   const fetchDashboardData = async () => {
     if (!companyId) return;
@@ -461,6 +473,9 @@ export default function Dashboard() {
     } catch (err) { setClosedError('Erro ao registar o encerramento da loja.'); } finally { setIsClosingDay(false); }
   };
 
+  const formattedDate = now.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const capitalizedDate = formattedDate.charAt(0).toUpperCase() + formattedDate.slice(1);
+
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12 relative">
       
@@ -658,12 +673,22 @@ export default function Dashboard() {
         </div>
       )}
 
-      <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
+      {/* CABEÇALHO COM O RELÓGIO PREMIUM */}
+      <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-6">
         <div className="flex items-center gap-4">
           <img src="/logo.png" alt="Logótipo O Júnior" className="w-28 h-28 object-contain rounded-xl shadow-sm bg-white p-2 border border-slate-100" />
           <div>
             <h1 className="text-2xl font-bold text-slate-900 cursor-pointer select-none" onClick={handleTitleClick}>Visão Geral</h1>
             <p className="text-slate-500">Resumo do estado HACCP do seu estabelecimento.</p>
+          </div>
+        </div>
+        
+        <div className="bg-slate-900 text-white px-6 py-3.5 rounded-2xl shadow-xl border border-slate-800 flex flex-col items-center sm:items-end w-full sm:w-auto transform hover:scale-105 transition-transform duration-300 ease-out">
+          <div className="text-3xl font-black font-mono tracking-widest text-amber-400 drop-shadow-[0_0_8px_rgba(251,191,36,0.5)]">
+            {now.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+          </div>
+          <div className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1.5 border-t border-slate-700/50 pt-1.5 w-full text-center sm:text-right">
+            {capitalizedDate}
           </div>
         </div>
       </div>
