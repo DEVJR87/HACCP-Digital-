@@ -25,9 +25,15 @@ export default function CleaningForm() {
   const [isLoading, setIsLoading] = useState(true);
   
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editReason, setEditReason] = useState(''); // Motivo obrigatório para edição
   
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [logToDelete, setLogToDelete] = useState<any | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteStaffId, setDeleteStaffId] = useState('');
+  const [deletePin, setDeletePin] = useState('');
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [modalError, setModalError] = useState('');
   
   const [datetime, setDatetime] = useState(getCurrentDateTimeLocal());
   const [area, setArea] = useState('WC Homens');
@@ -147,6 +153,16 @@ export default function CleaningForm() {
     }
   };
 
+  const resetForm = () => {
+    setEditingId(null);
+    setEditReason('');
+    setDatetime(getCurrentDateTimeLocal());
+    setTasks([]);
+    setCustomTask('');
+    setPin('');
+    setError('');
+  };
+
   const handleEdit = (log: any, areaName: string) => {
     setEditingId(log.id);
     setArea(areaName);
@@ -163,45 +179,65 @@ export default function CleaningForm() {
     setTasks(matchedTasks);
     setCustomTask(customTasksArr.join(', '));
     setPin(''); 
+    setEditReason('');
+    setError('');
     
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const confirmDelete = (log: any) => {
     setLogToDelete(log);
+    setDeleteReason('');
+    setDeleteStaffId('');
+    setDeletePin('');
+    setModalError('');
     setDeleteModalOpen(true);
+  };
+
+  const verifyPinForAction = async (formStaffId: string, formPin: string) => {
+    if (!formStaffId || !formPin) throw new Error('Selecione o seu nome e insira o PIN.');
+    const staff = staffList.find(s => s.id === formStaffId);
+    if (!staff) throw new Error('Funcionário não encontrado.');
+    
+    let isCorrect = false;
+    if (staff.pin && staff.pin === formPin) { isCorrect = true; }
+    else {
+      const authDoc = await getDoc(doc(db, 'staff', staff.id, 'private', 'auth'));
+      if (authDoc.exists() && authDoc.data().pin === formPin) { isCorrect = true; }
+    }
+    if (!isCorrect) throw new Error('PIN incorreto.');
+    return staff;
   };
 
   const executeDelete = async () => {
     if (!logToDelete) return;
+    setModalError('');
+    setIsDeleting(true);
+
     try {
+      if (!deleteReason.trim()) throw new Error('O motivo da eliminação é obrigatório pela ASAE.');
+      const staff = await verifyPinForAction(deleteStaffId, deletePin);
+
       await deleteDoc(doc(db, 'cleaning_logs', logToDelete.id));
       await logAudit(
         companyId!,
-        currentUser?.email || 'Administrador',
+        staff.name, // Nome validado do funcionário
         'Limpezas',
         'APAGOU',
-        `Registo de limpeza em ${logToDelete.area} feito por ${logToDelete.staffName}`,
+        `Registo de limpeza em ${logToDelete.area}. Motivo: ${deleteReason}`,
         logToDelete,
         null
       );
       setSuccess('Registo apagado com sucesso!');
       await fetchTodayStatus();
-      setTimeout(() => setSuccess(''), 3000);
-    } catch (err) {
-      setError('Erro ao apagar o registo.');
-    } finally {
       setDeleteModalOpen(false);
       setLogToDelete(null);
+      setTimeout(() => setSuccess(''), 3000);
+    } catch (err: any) {
+      setModalError(err.message || 'Erro ao apagar o registo.');
+    } finally {
+      setIsDeleting(false);
     }
-  };
-
-  const resetForm = () => {
-    setEditingId(null);
-    setDatetime(getCurrentDateTimeLocal());
-    setTasks([]);
-    setCustomTask('');
-    setPin('');
   };
 
   const handleTaskToggle = (task: string) => {
@@ -218,7 +254,8 @@ export default function CleaningForm() {
     const hasAnyTask = tasks.length > 0 || customTask.trim().length > 0;
     
     if (!datetime || !hasAnyTask || !staffId || !pin) { setError('Por favor, selecione ou escreva pelo menos uma tarefa, escolha o seu nome e insira o PIN.'); return; }
-    
+    if (editingId && !editReason.trim()) { setError('O motivo da alteração é obrigatório pela ASAE.'); return; }
+
     const selectedStaff = staffList.find(s => s.id === staffId);
     if (!selectedStaff) { setError('Selecione um funcionário.'); return; }
 
@@ -252,10 +289,10 @@ export default function CleaningForm() {
         await updateDoc(doc(db, 'cleaning_logs', editingId), payload);
         await logAudit(
           companyId!,
-          currentUser?.email || 'Administrador',
+          selectedStaff.name, // Fica registado quem alterou no momento
           'Limpezas',
           'EDITOU',
-          `Alterou registo de limpeza em ${area}`,
+          `Alterou registo de limpeza em ${area}. Motivo: ${editReason}`,
           { id: editingId, area, tasks: finalTasks, staffName: selectedStaff.name },
           payload
         );
@@ -276,17 +313,45 @@ export default function CleaningForm() {
   return (
     <div className="max-w-5xl mx-auto pb-12 relative">
       
-      {/* MODAL APAGAR PREMIUM */}
-      {deleteModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-[100] p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-8 text-center border border-slate-100 relative overflow-hidden">
-            <div className="w-20 h-20 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-6 shadow-inner relative z-10"><Trash2 size={40} /></div>
-            <h3 className="text-2xl font-black text-slate-900 mb-3 relative z-10">Apagar Registo?</h3>
-            <p className="text-slate-500 mb-8 font-medium relative z-10">Tem a certeza que quer apagar permanentemente este registo de limpeza? O relatório deixará de apresentar esta ronda.</p>
-            <div className="flex gap-3 relative z-10">
-              <button onClick={() => setDeleteModalOpen(false)} className="flex-1 py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition-colors">Cancelar</button>
-              <button onClick={executeDelete} className="flex-1 py-3.5 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-colors shadow-lg shadow-red-600/30">Sim, Apagar</button>
+      {/* MODAL APAGAR PREMIUM COM SEGURANÇA */}
+      {deleteModalOpen && logToDelete && (
+        <div className="fixed inset-0 bg-slate-900/90 backdrop-blur-sm flex items-center justify-center z-[100] p-4 animate-in fade-in overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 sm:p-8 border border-slate-100 my-8">
+            <div className="flex justify-between items-center mb-6">
+              <h3 className="text-2xl font-black text-slate-900 flex items-center gap-2"><Trash2 className="text-red-600"/> Apagar Registo</h3>
+              <button onClick={() => setDeleteModalOpen(false)} className="p-2 text-slate-400 hover:text-red-500 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors"><X size={20}/></button>
             </div>
+            
+            <div className="bg-slate-50 p-4 rounded-xl mb-6 border border-slate-200">
+              <p className="text-sm text-slate-500 font-medium">Área: <strong className="text-slate-800">{logToDelete.area}</strong></p>
+              <p className="text-sm text-slate-500 font-medium mt-1">Registado por: <strong className="text-slate-800">{logToDelete.staffName}</strong></p>
+            </div>
+
+            <div className="space-y-4 mb-6">
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-1">Motivo da Eliminação (ASAE) *</label>
+                <input type="text" placeholder="Ex: Registo inserido na área errada..." className="w-full p-3 border-2 border-red-100 rounded-xl focus:ring-4 focus:ring-red-50 outline-none font-medium bg-white" value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1">Quem apaga? *</label>
+                  <select className="w-full p-3 border-2 border-slate-200 rounded-xl outline-none font-medium text-sm" value={deleteStaffId} onChange={(e) => setDeleteStaffId(e.target.value)}>
+                    <option value="">Nome...</option>
+                    {staffList.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1">PIN *</label>
+                  <input type="password" maxLength={4} className="w-full p-3 border-2 border-slate-200 rounded-xl outline-none text-center font-mono tracking-widest" placeholder="••••" value={deletePin} onChange={(e) => setDeletePin(e.target.value)} />
+                </div>
+              </div>
+            </div>
+
+            {modalError && <p className="text-sm text-red-600 bg-red-50 p-3 rounded-lg flex items-center gap-2 mb-6 font-bold"><AlertCircle size={16}/> {modalError}</p>}
+
+            <button onClick={executeDelete} disabled={isDeleting} className="w-full py-4 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-colors shadow-lg shadow-red-600/30 flex justify-center items-center gap-2 disabled:opacity-50">
+              {isDeleting ? <Loader2 size={20} className="animate-spin" /> : <Trash2 size={20} />} Confirmar Eliminação
+            </button>
           </div>
         </div>
       )}
@@ -364,18 +429,18 @@ export default function CleaningForm() {
         </div>
       </div>
 
-      {/* FORMULÁRIO PRINCIPAL DE REGISTO */}
+      {/* FORMULÁRIO PRINCIPAL DE REGISTO / EDIÇÃO */}
       <form onSubmit={handleSubmit} className={`space-y-6 mb-12 transition-colors duration-300 ${editingId ? 'ring-4 ring-purple-500/20 rounded-[2rem]' : ''}`}>
         <div className="bg-white rounded-[2rem] shadow-lg border border-slate-100 overflow-hidden">
           
           <div className="p-6 sm:p-8 bg-gradient-to-r from-purple-600 to-fuchsia-500 flex justify-between items-center">
             <h2 className="text-xl font-bold text-white flex items-center gap-3">
               <ClipboardCheck size={24} /> 
-              {editingId ? 'A Editar Registo Existente' : 'Detalhes do Registo'}
+              {editingId ? 'A Corrigir Registo Existente' : 'Detalhes do Registo'}
             </h2>
             {editingId && (
               <button type="button" onClick={resetForm} className="text-sm font-bold text-purple-900 hover:text-red-700 flex items-center gap-1 bg-white/90 hover:bg-white px-3 py-1.5 rounded-lg shadow-sm transition-colors">
-                <X size={16} /> Cancelar Edição
+                <X size={16} /> Cancelar Correção
               </button>
             )}
           </div>
@@ -424,10 +489,25 @@ export default function CleaningForm() {
         {success && <div className="p-5 bg-emerald-50 border border-emerald-100 text-emerald-700 rounded-2xl text-sm font-bold flex items-center gap-3 shadow-sm"><CheckCircle2 size={24} className="shrink-0"/><p>{success}</p></div>}
 
         <div className="bg-white rounded-[2rem] shadow-lg border border-slate-100 p-6 sm:p-8">
-          <h3 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-3 border-b border-slate-100 pb-4"><UserCircle className="text-purple-500" size={28} /> Assinatura do Funcionário</h3>
+          <h3 className="text-xl font-bold text-slate-900 mb-6 flex items-center gap-3 border-b border-slate-100 pb-4"><UserCircle className="text-purple-500" size={28} /> {editingId ? 'Assinar a Correção' : 'Assinatura do Funcionário'}</h3>
+          
+          {/* SE ESTIVERMOS A EDITAR, O MOTIVO É OBRIGATÓRIO AQUI */}
+          {editingId && (
+            <div className="mb-6 p-5 bg-purple-50 border-2 border-purple-200 rounded-xl">
+              <label className="block text-sm font-bold text-purple-900 mb-2">Motivo da Correção (ASAE) *</label>
+              <input 
+                type="text" 
+                placeholder="Ex: Esqueceu-se de marcar o exaustor..." 
+                className="w-full p-3 border border-purple-300 rounded-lg outline-none focus:ring-2 focus:ring-purple-600 font-medium" 
+                value={editReason} 
+                onChange={(e) => setEditReason(e.target.value)} 
+              />
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div>
-              <label className="block text-sm font-bold text-slate-700 mb-2">Quem limpou? *</label>
+              <label className="block text-sm font-bold text-slate-700 mb-2">{editingId ? 'Quem corrige? *' : 'Quem limpou? *'}</label>
               <select className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-purple-500 outline-none bg-white shadow-sm font-medium" value={staffId} onChange={(e) => setStaffId(e.target.value)}>
                 <option value="">Selecione o seu nome...</option>
                 {staffList.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -451,12 +531,12 @@ export default function CleaningForm() {
           <div className="pt-8 mt-8 border-t border-slate-100 flex justify-end gap-3">
             {editingId && (
               <button type="button" onClick={resetForm} className="px-8 py-4 bg-slate-200 text-slate-700 font-bold rounded-xl hover:bg-slate-300 transition-colors">
-                Cancelar Edição
+                Cancelar
               </button>
             )}
             <button type="submit" disabled={isSubmitting || (tasks.length === 0 && customTask.trim().length === 0)} className="px-10 py-4 w-full sm:w-auto bg-purple-600 text-white font-black rounded-xl hover:bg-purple-700 transition-all flex items-center justify-center gap-3 disabled:opacity-50 shadow-[0_0_20px_rgba(147,51,234,0.4)] transform hover:-translate-y-1">
               {isSubmitting ? <Loader2 size={24} className="animate-spin" /> : <Save size={24} />} 
-              {editingId ? 'Atualizar Registo' : 'Assinar e Guardar'}
+              {editingId ? 'Atualizar e Assinar' : 'Assinar e Guardar'}
             </button>
           </div>
         </div>
