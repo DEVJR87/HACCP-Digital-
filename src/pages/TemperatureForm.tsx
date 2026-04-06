@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Save, AlertCircle, Thermometer, CheckCircle2, XCircle, Sun, Moon, UserCircle, KeyRound, Loader2, FileDown, CalendarDays, Settings, Plus, Trash2, X, Clock, Edit2, ClipboardList } from 'lucide-react';
+import { Save, AlertCircle, Thermometer, CheckCircle2, XCircle, Sun, Moon, UserCircle, KeyRound, Loader2, FileDown, CalendarDays, Settings, Plus, Trash2, X, Clock, Edit2, ClipboardList, Minus } from 'lucide-react';
 import { collection, addDoc, onSnapshot, query, where, getDocs, deleteDoc, doc, orderBy, limit, updateDoc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { logAudit } from '../lib/auditLogger';
@@ -158,6 +158,25 @@ export default function TemperatureForm() {
 
   const handleTempChange = (id: string, value: string) => {
     setTemperatures(prev => ({ ...prev, [id]: value }));
+  };
+
+  // Funções Auxiliares para os Botões [ - ] e [ + ]
+  const incrementTemp = (id: string) => {
+    const currentVal = parseFloat(temperatures[id] || '0');
+    if (!isNaN(currentVal)) {
+      handleTempChange(id, (currentVal + 0.1).toFixed(1));
+    } else {
+      handleTempChange(id, '0.1');
+    }
+  };
+
+  const decrementTemp = (id: string) => {
+    const currentVal = parseFloat(temperatures[id] || '0');
+    if (!isNaN(currentVal)) {
+      handleTempChange(id, (currentVal - 0.1).toFixed(1));
+    } else {
+      handleTempChange(id, '-0.1');
+    }
   };
 
   const getLimits = (type: string) => {
@@ -409,15 +428,33 @@ export default function TemperatureForm() {
             <h3 className="text-xl font-bold text-slate-900 mb-1">Corrigir Temperatura</h3>
             <p className="text-sm text-slate-500 mb-6 font-medium">Máquina: <strong className="text-slate-800">{editingLog.equipment}</strong></p>
             
-            <div className="relative max-w-[150px] mx-auto mb-8">
-              <input
-                type="number"
-                step="0.1"
-                className="w-full p-4 pr-8 border-2 border-blue-200 rounded-2xl focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none font-black text-slate-800 bg-slate-50 text-center text-3xl shadow-inner transition-all"
-                value={editTempValue}
-                onChange={(e) => setEditTempValue(e.target.value)}
-              />
-              <span className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-lg">ºC</span>
+            <div className="flex items-center justify-center gap-3 mb-8">
+              <button 
+                type="button" 
+                onClick={() => { const val = parseFloat(editTempValue||'0'); if(!isNaN(val)) setEditTempValue((val-0.1).toFixed(1)); }} 
+                className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center hover:bg-blue-100 active:scale-95 transition-colors shrink-0"
+              >
+                <Minus size={28} />
+              </button>
+              
+              <div className="relative w-32">
+                <input
+                  type="number"
+                  step="0.1"
+                  className="w-full p-4 pr-8 border-2 border-blue-200 rounded-2xl focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none font-black text-slate-800 bg-slate-50 text-center text-3xl shadow-inner transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                  value={editTempValue}
+                  onChange={(e) => setEditTempValue(e.target.value)}
+                />
+                <span className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-lg pointer-events-none">ºC</span>
+              </div>
+              
+              <button 
+                type="button" 
+                onClick={() => { const val = parseFloat(editTempValue||'0'); if(!isNaN(val)) setEditTempValue((val+0.1).toFixed(1)); }} 
+                className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center hover:bg-blue-100 active:scale-95 transition-colors shrink-0"
+              >
+                <Plus size={28} />
+              </button>
             </div>
 
             <div className="flex gap-3">
@@ -511,24 +548,43 @@ export default function TemperatureForm() {
           </div>
           
           <div className="p-6 sm:p-8 bg-slate-50">
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
               {equipments.map(eq => (
                 <div key={eq.id} className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between hover:shadow-md hover:border-blue-300 transition-all group">
                   <div className="mb-4">
                     <h3 className="font-bold text-slate-800 text-sm sm:text-base leading-tight line-clamp-2 group-hover:text-blue-700 transition-colors" title={eq.name}>{eq.name}</h3>
                     <p className="text-[10px] sm:text-xs font-bold text-slate-500 mt-1.5 bg-slate-100 inline-block px-2 py-1 rounded-md">{getLimits(eq.type)}</p>
                   </div>
-                  <div className="relative">
-                    <input
-                      type="number"
-                      step="0.1"
-                      inputMode="decimal"
-                      placeholder="Ex: 3.5"
-                      className="w-full p-3 sm:p-4 pr-8 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-bold text-slate-800 bg-slate-50 text-center text-lg sm:text-xl shadow-inner transition-colors"
-                      value={temperatures[eq.id] || ''}
-                      onChange={(e) => handleTempChange(eq.id, e.target.value)}
-                    />
-                    <span className="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm sm:text-base">ºC</span>
+                  
+                  <div className="flex items-center gap-2 mt-auto">
+                    <button 
+                      type="button" 
+                      onClick={() => decrementTemp(eq.id)} 
+                      className="w-12 h-12 sm:w-14 sm:h-14 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center hover:bg-blue-100 transition-colors active:scale-95 shrink-0"
+                    >
+                      <Minus size={24} />
+                    </button>
+                    
+                    <div className="relative flex-1">
+                      <input
+                        type="number"
+                        step="0.1"
+                        inputMode="decimal"
+                        placeholder="Ex: 3.5"
+                        className="w-full h-12 sm:h-14 pr-8 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-black text-slate-800 bg-slate-50 text-center text-lg sm:text-xl shadow-inner transition-colors [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        value={temperatures[eq.id] || ''}
+                        onChange={(e) => handleTempChange(eq.id, e.target.value)}
+                      />
+                      <span className="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm sm:text-base pointer-events-none">ºC</span>
+                    </div>
+
+                    <button 
+                      type="button" 
+                      onClick={() => incrementTemp(eq.id)} 
+                      className="w-12 h-12 sm:w-14 sm:h-14 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center hover:bg-blue-100 transition-colors active:scale-95 shrink-0"
+                    >
+                      <Plus size={24} />
+                    </button>
                   </div>
                 </div>
               ))}
