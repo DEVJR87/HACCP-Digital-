@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Save, AlertCircle, Thermometer, CheckCircle2, XCircle, Sun, Moon, UserCircle, KeyRound, Loader2, FileDown, CalendarDays, Settings, Plus, Trash2, X, Clock, Edit2, ClipboardList, Minus } from 'lucide-react';
 import { collection, addDoc, onSnapshot, query, where, getDocs, deleteDoc, doc, orderBy, limit, updateDoc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
@@ -96,6 +96,22 @@ export default function TemperatureForm() {
   
   const [modalError, setModalError] = useState('');
 
+  // --- REFERÊNCIAS PARA OS BOTÕES TURBO (PRESS AND HOLD) ---
+  const intervalRef = useRef<NodeJS.Timeout | null>(null);
+  const timeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const editIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const editTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
+  // Limpar temporizadores quando o componente é desmontado
+  useEffect(() => {
+    return () => {
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+      if (intervalRef.current) clearInterval(intervalRef.current);
+      if (editTimeoutRef.current) clearTimeout(editTimeoutRef.current);
+      if (editIntervalRef.current) clearInterval(editIntervalRef.current);
+    };
+  }, []);
+
   const fetchTodayStatus = async () => {
     if (!companyId) return;
     try {
@@ -170,16 +186,52 @@ export default function TemperatureForm() {
     setTemperatures(prev => ({ ...prev, [id]: value }));
   };
 
-  const incrementTemp = (id: string) => {
-    const currentVal = parseFloat(temperatures[id] || '0');
-    if (!isNaN(currentVal)) { handleTempChange(id, (currentVal + 0.1).toFixed(1)); } 
-    else { handleTempChange(id, '0.1'); }
+  // --- LÓGICA TURBO PARA GRELHA PRINCIPAL ---
+  const startChanging = (id: string, action: 'inc' | 'dec') => {
+    // Ação imediata no primeiro clique
+    setTemperatures(prev => {
+      const currentVal = parseFloat(prev[id] || '0');
+      const newVal = action === 'inc' ? currentVal + 0.1 : currentVal - 0.1;
+      return { ...prev, [id]: newVal.toFixed(1) };
+    });
+
+    // Se mantiver premido por meio segundo, entra em modo turbo (muda a cada 100ms)
+    timeoutRef.current = setTimeout(() => {
+      intervalRef.current = setInterval(() => {
+        setTemperatures(prev => {
+          const currentVal = parseFloat(prev[id] || '0');
+          const newVal = action === 'inc' ? currentVal + 0.1 : currentVal - 0.1;
+          return { ...prev, [id]: newVal.toFixed(1) };
+        });
+      }, 100);
+    }, 400);
   };
 
-  const decrementTemp = (id: string) => {
-    const currentVal = parseFloat(temperatures[id] || '0');
-    if (!isNaN(currentVal)) { handleTempChange(id, (currentVal - 0.1).toFixed(1)); } 
-    else { handleTempChange(id, '-0.1'); }
+  const stopChanging = () => {
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    if (intervalRef.current) clearInterval(intervalRef.current);
+  };
+
+  // --- LÓGICA TURBO PARA JANELA DE EDIÇÃO ---
+  const startEditChanging = (action: 'inc' | 'dec') => {
+    setEditTempValue(prev => {
+      const val = parseFloat(prev || '0');
+      return isNaN(val) ? (action === 'inc' ? '0.1' : '-0.1') : (action === 'inc' ? (val + 0.1).toFixed(1) : (val - 0.1).toFixed(1));
+    });
+    
+    editTimeoutRef.current = setTimeout(() => {
+      editIntervalRef.current = setInterval(() => {
+        setEditTempValue(prev => {
+          const val = parseFloat(prev || '0');
+          return isNaN(val) ? (action === 'inc' ? '0.1' : '-0.1') : (action === 'inc' ? (val + 0.1).toFixed(1) : (val - 0.1).toFixed(1));
+        });
+      }, 100);
+    }, 400);
+  };
+
+  const stopEditChanging = () => {
+    if (editTimeoutRef.current) clearTimeout(editTimeoutRef.current);
+    if (editIntervalRef.current) clearInterval(editIntervalRef.current);
   };
 
   const getLimits = (type: string) => {
@@ -320,7 +372,7 @@ export default function TemperatureForm() {
       
       await logAudit(
         companyId!,
-        staff.name, // Fica o nome do funcionário em vez do Master
+        staff.name,
         'Temperaturas',
         'APAGOU',
         `Registo de ${logToDelete.equipment} (${logToDelete.temperature}ºC). Motivo: ${deleteReason}`,
@@ -363,7 +415,7 @@ export default function TemperatureForm() {
       
       await logAudit(
         companyId!,
-        staff.name, // Nome do funcionário que alterou
+        staff.name, 
         'Temperaturas',
         'EDITOU',
         `Alterou de ${editingLog.temperature}ºC para ${tempNum}ºC. Motivo: ${editReason}`,
@@ -477,14 +529,32 @@ export default function TemperatureForm() {
             <p className="text-sm text-slate-500 mb-4 font-medium">Máquina: <strong className="text-slate-800">{editingLog.equipment}</strong></p>
             
             <div className="flex items-center justify-center gap-3 mb-6">
-              <button type="button" onClick={() => { const val = parseFloat(editTempValue||'0'); if(!isNaN(val)) setEditTempValue((val-0.1).toFixed(1)); }} className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center hover:bg-blue-100 active:scale-95 transition-colors shrink-0">
+              <button 
+                type="button" 
+                onPointerDown={(e) => { e.preventDefault(); startEditChanging('dec'); }} 
+                onPointerUp={stopEditChanging}
+                onPointerLeave={stopEditChanging}
+                className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center hover:bg-blue-100 active:scale-95 transition-colors shrink-0 touch-none select-none"
+              >
                 <Minus size={28} />
               </button>
               <div className="relative w-32">
-                <input type="number" step="0.1" className="w-full p-4 pr-8 border-2 border-blue-200 rounded-2xl focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none font-black text-slate-800 bg-slate-50 text-center text-3xl shadow-inner transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" value={editTempValue} onChange={(e) => setEditTempValue(e.target.value)} />
+                <input 
+                  type="number" 
+                  step="0.1" 
+                  className="w-full p-4 pr-8 border-2 border-blue-200 rounded-2xl focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none font-black text-slate-800 bg-slate-50 text-center text-3xl shadow-inner transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" 
+                  value={editTempValue} 
+                  onChange={(e) => setEditTempValue(e.target.value)} 
+                />
                 <span className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-lg pointer-events-none">ºC</span>
               </div>
-              <button type="button" onClick={() => { const val = parseFloat(editTempValue||'0'); if(!isNaN(val)) setEditTempValue((val+0.1).toFixed(1)); }} className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center hover:bg-blue-100 active:scale-95 transition-colors shrink-0">
+              <button 
+                type="button" 
+                onPointerDown={(e) => { e.preventDefault(); startEditChanging('inc'); }} 
+                onPointerUp={stopEditChanging}
+                onPointerLeave={stopEditChanging}
+                className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center hover:bg-blue-100 active:scale-95 transition-colors shrink-0 touch-none select-none"
+              >
                 <Plus size={28} />
               </button>
             </div>
@@ -610,8 +680,10 @@ export default function TemperatureForm() {
                   <div className="flex items-center gap-2 mt-auto">
                     <button 
                       type="button" 
-                      onClick={() => decrementTemp(eq.id)} 
-                      className="w-12 h-12 sm:w-14 sm:h-14 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center hover:bg-blue-100 transition-colors active:scale-95 shrink-0"
+                      onPointerDown={(e) => { e.preventDefault(); startChanging(eq.id, 'dec'); }} 
+                      onPointerUp={stopChanging}
+                      onPointerLeave={stopChanging}
+                      className="w-12 h-12 sm:w-14 sm:h-14 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center hover:bg-blue-100 transition-colors active:scale-95 shrink-0 touch-none select-none"
                     >
                       <Minus size={24} />
                     </button>
@@ -631,8 +703,10 @@ export default function TemperatureForm() {
 
                     <button 
                       type="button" 
-                      onClick={() => incrementTemp(eq.id)} 
-                      className="w-12 h-12 sm:w-14 sm:h-14 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center hover:bg-blue-100 transition-colors active:scale-95 shrink-0"
+                      onPointerDown={(e) => { e.preventDefault(); startChanging(eq.id, 'inc'); }} 
+                      onPointerUp={stopChanging}
+                      onPointerLeave={stopChanging}
+                      className="w-12 h-12 sm:w-14 sm:h-14 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center hover:bg-blue-100 transition-colors active:scale-95 shrink-0 touch-none select-none"
                     >
                       <Plus size={24} />
                     </button>
