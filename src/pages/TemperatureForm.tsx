@@ -78,12 +78,23 @@ export default function TemperatureForm() {
   const [isManagingEq, setIsManagingEq] = useState(false);
   const [eqError, setEqError] = useState('');
 
-  // ESTADOS DO HISTÓRICO E EDIÇÃO
+  // ESTADOS DO HISTÓRICO E EDIÇÃO/ELIMINAÇÃO COM SEGURANÇA
   const [recentLogs, setRecentLogs] = useState<TemperatureLog[]>([]);
+  
   const [editingLog, setEditingLog] = useState<TemperatureLog | null>(null);
-  const [logToDelete, setLogToDelete] = useState<TemperatureLog | null>(null);
   const [editTempValue, setEditTempValue] = useState('');
+  const [editReason, setEditReason] = useState('');
+  const [editStaffId, setEditStaffId] = useState('');
+  const [editPin, setEditPin] = useState('');
   const [isEditing, setIsEditing] = useState(false);
+  
+  const [logToDelete, setLogToDelete] = useState<TemperatureLog | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteStaffId, setDeleteStaffId] = useState('');
+  const [deletePin, setDeletePin] = useState('');
+  const [isDeleting, setIsDeleting] = useState(false);
+  
+  const [modalError, setModalError] = useState('');
 
   const fetchTodayStatus = async () => {
     if (!companyId) return;
@@ -142,12 +153,11 @@ export default function TemperatureForm() {
       setStaffList(sList);
     });
 
-    // Puxa o Histórico Recente (Últimos 20 registos para permitir edição)
+    // Puxa o Histórico Recente
     const qLogs = query(collection(db, 'temperature_logs'), where('companyId', '==', companyId), orderBy('date', 'desc'), limit(20));
     const unsubLogs = onSnapshot(qLogs, (snapshot) => {
       const logsArr: TemperatureLog[] = [];
       snapshot.forEach(doc => logsArr.push({ id: doc.id, ...doc.data() } as TemperatureLog));
-      // Filtra as fritadeiras do histórico caso existam erros passados
       setRecentLogs(logsArr.filter(l => !l.equipment.toLowerCase().includes('fritadeira')));
     });
 
@@ -160,23 +170,16 @@ export default function TemperatureForm() {
     setTemperatures(prev => ({ ...prev, [id]: value }));
   };
 
-  // Funções Auxiliares para os Botões [ - ] e [ + ]
   const incrementTemp = (id: string) => {
     const currentVal = parseFloat(temperatures[id] || '0');
-    if (!isNaN(currentVal)) {
-      handleTempChange(id, (currentVal + 0.1).toFixed(1));
-    } else {
-      handleTempChange(id, '0.1');
-    }
+    if (!isNaN(currentVal)) { handleTempChange(id, (currentVal + 0.1).toFixed(1)); } 
+    else { handleTempChange(id, '0.1'); }
   };
 
   const decrementTemp = (id: string) => {
     const currentVal = parseFloat(temperatures[id] || '0');
-    if (!isNaN(currentVal)) {
-      handleTempChange(id, (currentVal - 0.1).toFixed(1));
-    } else {
-      handleTempChange(id, '-0.1');
-    }
+    if (!isNaN(currentVal)) { handleTempChange(id, (currentVal - 0.1).toFixed(1)); } 
+    else { handleTempChange(id, '-0.1'); }
   };
 
   const getLimits = (type: string) => {
@@ -188,8 +191,7 @@ export default function TemperatureForm() {
   };
 
   const handleAddEquipment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setEqError('');
+    e.preventDefault(); setEqError('');
     if (!newEqName.trim()) { setEqError('O nome do equipamento é obrigatório.'); return; }
     setIsManagingEq(true);
     try {
@@ -227,14 +229,11 @@ export default function TemperatureForm() {
         if (eqLogs.length === 0) { setExportError(`O equipamento "${exportGroup}" não tem registos neste mês!`); setIsExporting(false); return; }
         await generateHACCPReportSingleEquipment(targetDate, logs, exportGroup);
       }
-    } catch (err: any) { 
-      setExportError('Erro a gerar PDF. Veja a consola (F12) se precisar criar o Índice Composto!'); 
-    } finally { setIsExporting(false); }
+    } catch (err: any) { setExportError('Erro a gerar PDF. Veja a consola (F12) se precisar criar o Índice Composto!'); } finally { setIsExporting(false); }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(''); setSuccess('');
+    e.preventDefault(); setError(''); setSuccess('');
 
     if (Object.keys(temperatures).length === 0) { setError('Preencha pelo menos uma temperatura.'); return; }
     if (!datetime || !staffId || !pin) { setError('Por favor, selecione a data/hora, o seu nome e insira o PIN.'); return; }
@@ -243,13 +242,10 @@ export default function TemperatureForm() {
     if (!selectedStaff) { setError('Selecione um funcionário.'); return; }
 
     let isPinCorrect = false;
-    if (selectedStaff.pin) {
-      isPinCorrect = (selectedStaff.pin === pin);
-    } else {
+    if (selectedStaff.pin) { isPinCorrect = (selectedStaff.pin === pin); } 
+    else {
       const authDoc = await getDoc(doc(db, 'staff', staffId, 'private', 'auth'));
-      if (authDoc.exists() && authDoc.data().pin === pin) {
-        isPinCorrect = true;
-      }
+      if (authDoc.exists() && authDoc.data().pin === pin) { isPinCorrect = true; }
     }
 
     if (!isPinCorrect) { setError('PIN incorreto para o funcionário selecionado.'); return; }
@@ -290,34 +286,60 @@ export default function TemperatureForm() {
     } catch (err) { setError('Erro ao guardar temperaturas.'); } finally { setIsSubmitting(false); }
   };
 
-  // FUNÇÕES DO HISTÓRICO EDITÁVEL
+  // --- FUNÇÕES DE SEGURANÇA PARA HISTÓRICO ---
+  const resetModals = () => {
+    setLogToDelete(null); setDeleteReason(''); setDeleteStaffId(''); setDeletePin('');
+    setEditingLog(null); setEditReason(''); setEditStaffId(''); setEditPin('');
+    setModalError('');
+  };
+
+  const verifyPinForAction = async (formStaffId: string, formPin: string) => {
+    if (!formStaffId || !formPin) throw new Error('Selecione o seu nome e insira o PIN.');
+    const staff = staffList.find(s => s.id === formStaffId);
+    if (!staff) throw new Error('Funcionário não encontrado.');
+    
+    let isCorrect = false;
+    if (staff.pin && staff.pin === formPin) { isCorrect = true; }
+    else {
+      const authDoc = await getDoc(doc(db, 'staff', staff.id, 'private', 'auth'));
+      if (authDoc.exists() && authDoc.data().pin === formPin) { isCorrect = true; }
+    }
+    if (!isCorrect) throw new Error('PIN incorreto.');
+    return staff;
+  };
+
   const confirmDelete = async () => {
     if (!logToDelete) return;
-    try { 
+    setModalError(''); setIsDeleting(true);
+    
+    try {
+      if (!deleteReason.trim()) throw new Error('O motivo da eliminação é obrigatório pela ASAE.');
+      const staff = await verifyPinForAction(deleteStaffId, deletePin);
+      
       await deleteDoc(doc(db, 'temperature_logs', logToDelete.id)); 
+      
       await logAudit(
         companyId!,
-        currentUser?.email || 'Administrador',
+        staff.name, // Fica o nome do funcionário em vez do Master
         'Temperaturas',
         'APAGOU',
-        `Registo de ${logToDelete.equipment} (${logToDelete.temperature}ºC) feito por ${logToDelete.staffName}`,
+        `Registo de ${logToDelete.equipment} (${logToDelete.temperature}ºC). Motivo: ${deleteReason}`,
         logToDelete,
         null
       );
       await fetchTodayStatus();
-      setLogToDelete(null);
-    } catch (err) { console.error('Erro ao apagar registo', err); }
-  };
-
-  const openEditModal = (log: TemperatureLog) => {
-    setEditingLog(log);
-    setEditTempValue(log.temperature.toString());
+      resetModals();
+    } catch (err: any) { setModalError(err.message || 'Erro ao apagar registo'); } finally { setIsDeleting(false); }
   };
 
   const handleSaveEdit = async () => {
     if (!editingLog) return;
-    setIsEditing(true);
+    setModalError(''); setIsEditing(true);
+    
     try {
+      if (!editReason.trim()) throw new Error('O motivo da alteração é obrigatório pela ASAE.');
+      const staff = await verifyPinForAction(editStaffId, editPin);
+
       const eq = equipments.find(e => e.id === editingLog.equipmentId);
       const tempNum = parseFloat(editTempValue.replace(',', '.'));
       let status = 'ok';
@@ -327,7 +349,6 @@ export default function TemperatureForm() {
         else if (eq.type === 'refrigeracao' && tempNum > 8) status = 'critical';
         else if (eq.type === 'quente' && tempNum < 60) status = 'critical';
       } else {
-        // Fallback caso o equipamento original já tenha sido apagado
         if (editingLog.equipment.toLowerCase().includes('arca') && tempNum > -15) status = 'critical';
         else if (tempNum > 8 && tempNum < 60) status = 'critical'; 
       }
@@ -342,21 +363,17 @@ export default function TemperatureForm() {
       
       await logAudit(
         companyId!,
-        currentUser?.email || 'Administrador',
+        staff.name, // Nome do funcionário que alterou
         'Temperaturas',
         'EDITOU',
-        `Alterou temperatura de ${editingLog.equipment} de ${editingLog.temperature}ºC para ${tempNum}ºC`,
+        `Alterou de ${editingLog.temperature}ºC para ${tempNum}ºC. Motivo: ${editReason}`,
         editingLog,
         newData
       );
 
-      setEditingLog(null);
+      resetModals();
       await fetchTodayStatus();
-    } catch (err) {
-      alert("Erro ao editar o registo.");
-    } finally {
-      setIsEditing(false);
-    }
+    } catch (err: any) { setModalError(err.message || 'Erro ao editar registo.'); } finally { setIsEditing(false); }
   };
 
   if (isLoading) return <div className="p-8 text-center text-slate-500"><Loader2 className="animate-spin mx-auto" /></div>;
@@ -405,64 +422,98 @@ export default function TemperatureForm() {
         </div>
       )}
 
-      {/* MODAL APAGAR REGISTO */}
+      {/* MODAL APAGAR REGISTO COM SEGURANÇA */}
       {logToDelete && (
-        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-8 text-center border border-slate-100 relative overflow-hidden">
-            <div className="w-20 h-20 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-6 shadow-inner relative z-10"><Trash2 size={40} /></div>
-            <h3 className="text-2xl font-black text-slate-900 mb-3 relative z-10">Apagar Registo?</h3>
-            <p className="text-slate-500 mb-8 font-medium relative z-10">Tem a certeza absoluta? Esta ação não pode ser desfeita e irá remover o registo do histórico.</p>
-            <div className="flex gap-3 relative z-10">
-              <button onClick={() => setLogToDelete(null)} className="flex-1 py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition-colors">Cancelar</button>
-              <button onClick={confirmDelete} className="flex-1 py-3.5 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-colors shadow-lg shadow-red-600/30">Sim, Apagar</button>
+        <div className="fixed inset-0 bg-slate-900/90 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-in fade-in overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 sm:p-8 border border-slate-100 my-8">
+            <div className="flex justify-between items-center mb-6">
+              <h3 className="text-2xl font-black text-slate-900 flex items-center gap-2"><Trash2 className="text-red-600"/> Apagar Registo</h3>
+              <button onClick={resetModals} className="p-2 text-slate-400 hover:text-red-500 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors"><X size={20}/></button>
             </div>
+            
+            <div className="bg-slate-50 p-4 rounded-xl mb-6 border border-slate-200">
+              <p className="text-sm text-slate-500 font-medium">Máquina: <strong className="text-slate-800">{logToDelete.equipment}</strong></p>
+              <p className="text-sm text-slate-500 font-medium mt-1">Registado por: <strong className="text-slate-800">{logToDelete.staffName}</strong></p>
+            </div>
+
+            <div className="space-y-4 mb-6">
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-1">Motivo da Eliminação (ASAE) *</label>
+                <input type="text" placeholder="Ex: Engano no registo, máquina errada..." className="w-full p-3 border-2 border-red-100 rounded-xl focus:ring-4 focus:ring-red-50 outline-none font-medium bg-white" value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1">Quem apaga? *</label>
+                  <select className="w-full p-3 border-2 border-slate-200 rounded-xl outline-none font-medium text-sm" value={deleteStaffId} onChange={(e) => setDeleteStaffId(e.target.value)}>
+                    <option value="">Nome...</option>
+                    {staffList.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1">PIN *</label>
+                  <input type="password" maxLength={4} className="w-full p-3 border-2 border-slate-200 rounded-xl outline-none text-center font-mono tracking-widest" placeholder="••••" value={deletePin} onChange={(e) => setDeletePin(e.target.value)} />
+                </div>
+              </div>
+            </div>
+
+            {modalError && <p className="text-sm text-red-600 bg-red-50 p-3 rounded-lg flex items-center gap-2 mb-6 font-bold"><AlertCircle size={16}/> {modalError}</p>}
+
+            <button onClick={confirmDelete} disabled={isDeleting} className="w-full py-4 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-colors shadow-lg shadow-red-600/30 flex justify-center items-center gap-2 disabled:opacity-50">
+              {isDeleting ? <Loader2 size={20} className="animate-spin" /> : <Trash2 size={20} />} Confirmar Eliminação
+            </button>
           </div>
         </div>
       )}
 
-      {/* MODAL DE EDIÇÃO DE REGISTO (HISTÓRICO) */}
+      {/* MODAL EDITAR REGISTO COM SEGURANÇA */}
       {editingLog && (
-        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-8 text-center border border-slate-100">
-            <div className="w-16 h-16 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-4"><Edit2 size={32} /></div>
-            <h3 className="text-xl font-bold text-slate-900 mb-1">Corrigir Temperatura</h3>
-            <p className="text-sm text-slate-500 mb-6 font-medium">Máquina: <strong className="text-slate-800">{editingLog.equipment}</strong></p>
+        <div className="fixed inset-0 bg-slate-900/90 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-in fade-in overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 sm:p-8 border border-slate-100 my-8">
+            <div className="flex justify-between items-center mb-6">
+              <h3 className="text-2xl font-black text-slate-900 flex items-center gap-2"><Edit2 className="text-blue-600"/> Corrigir Registo</h3>
+              <button onClick={resetModals} className="p-2 text-slate-400 hover:text-red-500 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors"><X size={20}/></button>
+            </div>
+
+            <p className="text-sm text-slate-500 mb-4 font-medium">Máquina: <strong className="text-slate-800">{editingLog.equipment}</strong></p>
             
-            <div className="flex items-center justify-center gap-3 mb-8">
-              <button 
-                type="button" 
-                onClick={() => { const val = parseFloat(editTempValue||'0'); if(!isNaN(val)) setEditTempValue((val-0.1).toFixed(1)); }} 
-                className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center hover:bg-blue-100 active:scale-95 transition-colors shrink-0"
-              >
+            <div className="flex items-center justify-center gap-3 mb-6">
+              <button type="button" onClick={() => { const val = parseFloat(editTempValue||'0'); if(!isNaN(val)) setEditTempValue((val-0.1).toFixed(1)); }} className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center hover:bg-blue-100 active:scale-95 transition-colors shrink-0">
                 <Minus size={28} />
               </button>
-              
               <div className="relative w-32">
-                <input
-                  type="number"
-                  step="0.1"
-                  className="w-full p-4 pr-8 border-2 border-blue-200 rounded-2xl focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none font-black text-slate-800 bg-slate-50 text-center text-3xl shadow-inner transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                  value={editTempValue}
-                  onChange={(e) => setEditTempValue(e.target.value)}
-                />
+                <input type="number" step="0.1" className="w-full p-4 pr-8 border-2 border-blue-200 rounded-2xl focus:ring-4 focus:ring-blue-100 focus:border-blue-500 outline-none font-black text-slate-800 bg-slate-50 text-center text-3xl shadow-inner transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" value={editTempValue} onChange={(e) => setEditTempValue(e.target.value)} />
                 <span className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-lg pointer-events-none">ºC</span>
               </div>
-              
-              <button 
-                type="button" 
-                onClick={() => { const val = parseFloat(editTempValue||'0'); if(!isNaN(val)) setEditTempValue((val+0.1).toFixed(1)); }} 
-                className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center hover:bg-blue-100 active:scale-95 transition-colors shrink-0"
-              >
+              <button type="button" onClick={() => { const val = parseFloat(editTempValue||'0'); if(!isNaN(val)) setEditTempValue((val+0.1).toFixed(1)); }} className="w-14 h-14 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center hover:bg-blue-100 active:scale-95 transition-colors shrink-0">
                 <Plus size={28} />
               </button>
             </div>
 
-            <div className="flex gap-3">
-              <button onClick={() => setEditingLog(null)} className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition-colors">Cancelar</button>
-              <button onClick={handleSaveEdit} disabled={isEditing || !editTempValue} className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold transition-colors shadow-md disabled:opacity-50 flex justify-center items-center gap-2">
-                {isEditing ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />} Guardar
-              </button>
+            <div className="space-y-4 mb-6 pt-4 border-t border-slate-100">
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-1">Motivo da Correção (ASAE) *</label>
+                <input type="text" placeholder="Ex: Termómetro mal lido..." className="w-full p-3 border-2 border-blue-100 rounded-xl focus:ring-4 focus:ring-blue-50 outline-none font-medium bg-white" value={editReason} onChange={(e) => setEditReason(e.target.value)} />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1">Quem corrige? *</label>
+                  <select className="w-full p-3 border-2 border-slate-200 rounded-xl outline-none font-medium text-sm" value={editStaffId} onChange={(e) => setEditStaffId(e.target.value)}>
+                    <option value="">Nome...</option>
+                    {staffList.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1">PIN *</label>
+                  <input type="password" maxLength={4} className="w-full p-3 border-2 border-slate-200 rounded-xl outline-none text-center font-mono tracking-widest" placeholder="••••" value={editPin} onChange={(e) => setEditPin(e.target.value)} />
+                </div>
+              </div>
             </div>
+
+            {modalError && <p className="text-sm text-red-600 bg-red-50 p-3 rounded-lg flex items-center gap-2 mb-6 font-bold"><AlertCircle size={16}/> {modalError}</p>}
+
+            <button onClick={handleSaveEdit} disabled={isEditing || !editTempValue} className="w-full py-4 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold transition-colors shadow-lg shadow-blue-600/30 flex justify-center items-center gap-2 disabled:opacity-50">
+              {isEditing ? <Loader2 size={20} className="animate-spin" /> : <Save size={20} />} Atualizar e Assinar
+            </button>
           </div>
         </div>
       )}
@@ -639,7 +690,7 @@ export default function TemperatureForm() {
         </div>
       </form>
 
-      {/* NOVA SECÇÃO: HISTÓRICO RECENTE COM EDIÇÃO */}
+      {/* HISTÓRICO RECENTE COM EDIÇÃO SEGURA */}
       <div className="bg-white rounded-[2rem] shadow-sm border border-slate-200 overflow-hidden">
         <div className="p-6 sm:p-8 bg-slate-50 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
           <h2 className="text-xl font-black text-slate-800 flex items-center gap-3"><ClipboardList className="text-slate-400" size={24}/> Últimos Registos (Histórico)</h2>
@@ -672,7 +723,7 @@ export default function TemperatureForm() {
                     <td className="p-5 text-sm text-slate-500 font-medium">{log.staffName}</td>
                     <td className="p-5 text-center">
                       <div className="flex items-center justify-center gap-2 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button onClick={() => openEditModal(log)} className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Corrigir Temperatura"><Edit2 size={16}/></button>
+                        <button onClick={() => {setEditingLog(log); setEditTempValue(log.temperature.toString());}} className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Corrigir Temperatura"><Edit2 size={16}/></button>
                         <button onClick={() => setLogToDelete(log)} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Apagar Registo"><Trash2 size={16}/></button>
                       </div>
                     </td>
