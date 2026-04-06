@@ -1,7 +1,7 @@
 import { Thermometer, Droplet, Package, ClipboardCheck, AlertTriangle, Loader2, AlertCircle, Files, X, Wand2, Trash2, ShieldCheck, Clock, CheckCircle2, CalendarOff, KeyRound, UserCircle, Save, Search, Database, ArrowRight, CreditCard, Crown, ChevronLeft } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import React, { useState, useEffect } from 'react';
-import { collection, query, where, getDocs, addDoc, deleteDoc, doc, orderBy, limit, updateDoc } from 'firebase/firestore';
+import { collection, query, where, getDocs, addDoc, deleteDoc, doc, orderBy, limit, updateDoc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { generateHACCPReportCombined, generateHACCPReportSingleEquipment, generateHACCPReportOils } from '../lib/pdfGenerator';
 import { startOfMonth, endOfMonth } from 'date-fns';
@@ -405,7 +405,24 @@ export default function Dashboard() {
     }
 
     const staff = staffList.find(s => s.id === closedStaffId);
-    if (!staff || staff.pin !== closedPin) {
+    if (!staff) {
+      setClosedError('Escolha um funcionário.');
+      return;
+    }
+
+    let isPinCorrect = false;
+    // Tenta primeiro ver se o PIN antigo ainda está disponível
+    if (staff.pin && staff.pin === closedPin) {
+      isPinCorrect = true;
+    } else {
+      // Se não, vai validar ao Cofre Secreto do Firebase!
+      const authDoc = await getDoc(doc(db, 'staff', staff.id, 'private', 'auth'));
+      if (authDoc.exists() && authDoc.data().pin === closedPin) {
+        isPinCorrect = true;
+      }
+    }
+
+    if (!isPinCorrect) {
       setClosedError('PIN incorreto. Tente novamente.');
       return;
     }
