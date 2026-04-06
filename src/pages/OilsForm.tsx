@@ -56,16 +56,26 @@ export default function OilsForm() {
 
   const [todayOils, setTodayOils] = useState<Record<string, any>>({});
 
-  // ESTADOS DO HISTÓRICO EDITÁVEL
+  // ESTADOS DO HISTÓRICO EDITÁVEL E SEGURANÇA
   const [recentLogs, setRecentLogs] = useState<OilLog[]>([]);
+  
   const [editingLog, setEditingLog] = useState<OilLog | null>(null);
   const [editPolar, setEditPolar] = useState('');
   const [editEval, setEditEval] = useState('');
   const [editAction, setEditAction] = useState('');
+  const [editReason, setEditReason] = useState('');
+  const [editStaffId, setEditStaffId] = useState('');
+  const [editPin, setEditPin] = useState('');
   const [isEditing, setIsEditing] = useState(false);
 
-  // MODAL APAGAR
+  // MODAL APAGAR COM SEGURANÇA
   const [logToDelete, setLogToDelete] = useState<OilLog | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [deleteStaffId, setDeleteStaffId] = useState('');
+  const [deletePin, setDeletePin] = useState('');
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const [modalError, setModalError] = useState('');
 
   const fetchTodayStatus = async () => {
     if (!companyId) return;
@@ -231,24 +241,54 @@ export default function OilsForm() {
     }
   };
 
-  // FUNÇÕES DE EDIÇÃO E ELIMINAÇÃO
+  // --- FUNÇÕES DE SEGURANÇA PARA HISTÓRICO ---
+  const resetModals = () => {
+    setLogToDelete(null); setDeleteReason(''); setDeleteStaffId(''); setDeletePin('');
+    setEditingLog(null); setEditReason(''); setEditStaffId(''); setEditPin('');
+    setModalError('');
+  };
+
+  const verifyPinForAction = async (formStaffId: string, formPin: string) => {
+    if (!formStaffId || !formPin) throw new Error('Selecione o seu nome e insira o PIN.');
+    const staff = staffList.find(s => s.id === formStaffId);
+    if (!staff) throw new Error('Funcionário não encontrado.');
+    
+    let isCorrect = false;
+    if (staff.pin && staff.pin === formPin) { isCorrect = true; }
+    else {
+      const authDoc = await getDoc(doc(db, 'staff', staff.id, 'private', 'auth'));
+      if (authDoc.exists() && authDoc.data().pin === formPin) { isCorrect = true; }
+    }
+    if (!isCorrect) throw new Error('PIN incorreto.');
+    return staff;
+  };
+
   const confirmDelete = async () => {
     if (!logToDelete) return;
+    setModalError(''); setIsDeleting(true);
+
     try {
+      if (!deleteReason.trim()) throw new Error('O motivo da eliminação é obrigatório pela ASAE.');
+      const staff = await verifyPinForAction(deleteStaffId, deletePin);
+
       await deleteDoc(doc(db, 'oil_logs', logToDelete.id));
+      
       await logAudit(
         companyId!,
-        currentUser?.email || 'Administrador',
+        staff.name, // Nome do funcionário em vez do Master
         'Óleos de Fritura',
         'APAGOU',
-        `Registo de ${logToDelete.equipment} (${logToDelete.polarCompounds}%) feito por ${logToDelete.staffName}`,
+        `Registo de ${logToDelete.equipment} (${logToDelete.polarCompounds}%). Motivo: ${deleteReason}`,
         logToDelete,
         null
       );
+      
       await fetchTodayStatus();
-      setLogToDelete(null);
-    } catch (err) {
-      console.error('Erro ao apagar:', err);
+      resetModals();
+    } catch (err: any) {
+      setModalError(err.message || 'Erro ao apagar registo');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -261,8 +301,12 @@ export default function OilsForm() {
 
   const handleSaveEdit = async () => {
     if (!editingLog) return;
-    setIsEditing(true);
+    setModalError(''); setIsEditing(true);
+
     try {
+      if (!editReason.trim()) throw new Error('O motivo da alteração é obrigatório pela ASAE.');
+      const staff = await verifyPinForAction(editStaffId, editPin);
+
       const polarValue = parseFloat(editPolar.replace(',', '.'));
       let status = 'ok';
       if (polarValue > 24 || editEval === 'Mau') status = 'critical';
@@ -278,18 +322,18 @@ export default function OilsForm() {
 
       await logAudit(
         companyId!,
-        currentUser?.email || 'Administrador',
+        staff.name, // Nome do funcionário em vez do Master
         'Óleos de Fritura',
         'EDITOU',
-        `Alterou registo de ${editingLog.equipment} de ${editingLog.polarCompounds}% para ${polarValue}%`,
+        `Alterou de ${editingLog.polarCompounds}% para ${polarValue}%. Motivo: ${editReason}`,
         editingLog,
         newData
       );
 
-      setEditingLog(null);
+      resetModals();
       await fetchTodayStatus();
-    } catch (err) {
-      alert("Erro ao editar o registo.");
+    } catch (err: any) {
+      setModalError(err.message || 'Erro ao editar registo.');
     } finally {
       setIsEditing(false);
     }
@@ -300,36 +344,64 @@ export default function OilsForm() {
   return (
     <div className="max-w-5xl mx-auto pb-12 relative">
       
-      {/* MODAL APAGAR */}
+      {/* MODAL APAGAR COM SEGURANÇA */}
       {logToDelete && (
-        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-8 text-center border border-slate-100 relative overflow-hidden">
-            <div className="w-20 h-20 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-6 shadow-inner relative z-10"><Trash2 size={40} /></div>
-            <h3 className="text-2xl font-black text-slate-900 mb-3 relative z-10">Apagar Registo?</h3>
-            <p className="text-slate-500 mb-8 font-medium relative z-10">Tem a certeza absoluta? Esta ação não pode ser desfeita e irá remover o registo do histórico.</p>
-            <div className="flex gap-3 relative z-10">
-              <button onClick={() => setLogToDelete(null)} className="flex-1 py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition-colors">Cancelar</button>
-              <button onClick={confirmDelete} className="flex-1 py-3.5 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-colors shadow-lg shadow-red-600/30">Sim, Apagar</button>
+        <div className="fixed inset-0 bg-slate-900/90 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-in fade-in overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 sm:p-8 border border-slate-100 my-8">
+            <div className="flex justify-between items-center mb-6">
+              <h3 className="text-2xl font-black text-slate-900 flex items-center gap-2"><Trash2 className="text-red-600"/> Apagar Registo</h3>
+              <button onClick={resetModals} className="p-2 text-slate-400 hover:text-red-500 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors"><X size={20}/></button>
             </div>
+            
+            <div className="bg-slate-50 p-4 rounded-xl mb-6 border border-slate-200">
+              <p className="text-sm text-slate-500 font-medium">Equipamento: <strong className="text-slate-800">{logToDelete.equipment}</strong></p>
+              <p className="text-sm text-slate-500 font-medium mt-1">Registado por: <strong className="text-slate-800">{logToDelete.staffName}</strong></p>
+            </div>
+
+            <div className="space-y-4 mb-6">
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-1">Motivo da Eliminação (ASAE) *</label>
+                <input type="text" placeholder="Ex: Avaliação duplicada..." className="w-full p-3 border-2 border-red-100 rounded-xl focus:ring-4 focus:ring-red-50 outline-none font-medium bg-white" value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1">Quem apaga? *</label>
+                  <select className="w-full p-3 border-2 border-slate-200 rounded-xl outline-none font-medium text-sm" value={deleteStaffId} onChange={(e) => setDeleteStaffId(e.target.value)}>
+                    <option value="">Nome...</option>
+                    {staffList.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1">PIN *</label>
+                  <input type="password" maxLength={4} className="w-full p-3 border-2 border-slate-200 rounded-xl outline-none text-center font-mono tracking-widest" placeholder="••••" value={deletePin} onChange={(e) => setDeletePin(e.target.value)} />
+                </div>
+              </div>
+            </div>
+
+            {modalError && <p className="text-sm text-red-600 bg-red-50 p-3 rounded-lg flex items-center gap-2 mb-6 font-bold"><AlertCircle size={16}/> {modalError}</p>}
+
+            <button onClick={confirmDelete} disabled={isDeleting} className="w-full py-4 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-colors shadow-lg shadow-red-600/30 flex justify-center items-center gap-2 disabled:opacity-50">
+              {isDeleting ? <Loader2 size={20} className="animate-spin" /> : <Trash2 size={20} />} Confirmar Eliminação
+            </button>
           </div>
         </div>
       )}
 
-      {/* MODAL EDITAR */}
+      {/* MODAL EDITAR COM SEGURANÇA */}
       {editingLog && (
-        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-8 border border-slate-100">
+        <div className="fixed inset-0 bg-slate-900/90 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-in fade-in overflow-y-auto">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 sm:p-8 border border-slate-100 my-8">
             <div className="flex justify-between items-center mb-6">
-              <h3 className="text-xl font-black text-slate-900 flex items-center gap-2"><Edit2 className="text-amber-500" /> Corrigir Registo</h3>
-              <button onClick={() => setEditingLog(null)} className="p-2 text-slate-400 hover:text-red-500 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors"><X size={20}/></button>
+              <h3 className="text-2xl font-black text-slate-900 flex items-center gap-2"><Edit2 className="text-amber-500" /> Corrigir Registo</h3>
+              <button onClick={resetModals} className="p-2 text-slate-400 hover:text-red-500 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors"><X size={20}/></button>
             </div>
             
-            <p className="text-sm text-slate-500 mb-6 font-medium">Equipamento: <strong className="text-slate-800">{editingLog.equipment}</strong></p>
+            <p className="text-sm text-slate-500 mb-4 font-medium">Equipamento: <strong className="text-slate-800">{editingLog.equipment}</strong></p>
             
-            <div className="space-y-4 mb-8">
+            <div className="space-y-4 mb-6">
               <div>
                 <label className="block text-sm font-bold text-slate-700 mb-1">Aspeto Visual</label>
-                <select className="w-full p-3 border-2 border-amber-100 rounded-xl focus:ring-4 focus:ring-amber-50 outline-none" value={editEval} onChange={(e) => setEditEval(e.target.value)}>
+                <select className="w-full p-3 border-2 border-amber-100 rounded-xl focus:ring-4 focus:ring-amber-50 outline-none font-bold" value={editEval} onChange={(e) => setEditEval(e.target.value)}>
                   <option value="Bom">Bom (Claro / Limpo)</option>
                   <option value="Aceitável">Aceitável (Ligeiramente Escuro)</option>
                   <option value="Mau">Mau (Escuro / Fumos / Cheiro)</option>
@@ -337,11 +409,11 @@ export default function OilsForm() {
               </div>
               <div>
                 <label className="block text-sm font-bold text-slate-700 mb-1">Compostos Polares (%)</label>
-                <input type="number" step="0.1" className="w-full p-3 border-2 border-amber-100 rounded-xl focus:ring-4 focus:ring-amber-50 outline-none font-bold bg-slate-50" value={editPolar} onChange={(e) => setEditPolar(e.target.value)} />
+                <input type="number" step="0.1" className="w-full p-3 border-2 border-amber-100 rounded-xl focus:ring-4 focus:ring-amber-50 outline-none font-bold bg-white text-center" value={editPolar} onChange={(e) => setEditPolar(e.target.value)} />
               </div>
               <div>
                 <label className="block text-sm font-bold text-slate-700 mb-1">Ação Corretiva</label>
-                <select className="w-full p-3 border-2 border-amber-100 rounded-xl focus:ring-4 focus:ring-amber-50 outline-none" value={editAction} onChange={(e) => setEditAction(e.target.value)}>
+                <select className="w-full p-3 border-2 border-amber-100 rounded-xl focus:ring-4 focus:ring-amber-50 outline-none font-bold" value={editAction} onChange={(e) => setEditAction(e.target.value)}>
                   <option value="Nenhuma">Nenhuma Ação (Tudo OK)</option>
                   <option value="Filtrar">Filtragem do Óleo</option>
                   <option value="Mudança de Óleo">Substituição Completa</option>
@@ -349,12 +421,31 @@ export default function OilsForm() {
               </div>
             </div>
 
-            <div className="flex gap-3">
-              <button onClick={() => setEditingLog(null)} className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition-colors">Cancelar</button>
-              <button onClick={handleSaveEdit} disabled={isEditing || !editPolar} className="flex-1 py-3 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold transition-colors shadow-md disabled:opacity-50 flex justify-center items-center gap-2">
-                {isEditing ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />} Atualizar
-              </button>
+            <div className="space-y-4 mb-6 pt-4 border-t border-slate-100">
+              <div>
+                <label className="block text-sm font-bold text-slate-700 mb-1">Motivo da Correção (ASAE) *</label>
+                <input type="text" placeholder="Ex: Leitura incorreta da máquina..." className="w-full p-3 border-2 border-amber-100 rounded-xl focus:ring-4 focus:ring-amber-50 outline-none font-medium bg-white" value={editReason} onChange={(e) => setEditReason(e.target.value)} />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1">Quem corrige? *</label>
+                  <select className="w-full p-3 border-2 border-slate-200 rounded-xl outline-none font-medium text-sm" value={editStaffId} onChange={(e) => setEditStaffId(e.target.value)}>
+                    <option value="">Nome...</option>
+                    {staffList.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-700 mb-1">PIN *</label>
+                  <input type="password" maxLength={4} className="w-full p-3 border-2 border-slate-200 rounded-xl outline-none text-center font-mono tracking-widest" placeholder="••••" value={editPin} onChange={(e) => setEditPin(e.target.value)} />
+                </div>
+              </div>
             </div>
+
+            {modalError && <p className="text-sm text-red-600 bg-red-50 p-3 rounded-lg flex items-center gap-2 mb-6 font-bold"><AlertCircle size={16}/> {modalError}</p>}
+
+            <button onClick={handleSaveEdit} disabled={isEditing || !editPolar} className="w-full py-4 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold transition-colors shadow-lg shadow-amber-500/30 flex justify-center items-center gap-2 disabled:opacity-50">
+              {isEditing ? <Loader2 size={20} className="animate-spin" /> : <Save size={20} />} Atualizar e Assinar
+            </button>
           </div>
         </div>
       )}
@@ -492,7 +583,7 @@ export default function OilsForm() {
         </div>
       </form>
 
-      {/* SECÇÃO HISTÓRICO EDITÁVEL */}
+      {/* SECÇÃO HISTÓRICO EDITÁVEL COM SEGURANÇA */}
       <div className="bg-white rounded-[2rem] shadow-sm border border-slate-200 overflow-hidden">
         <div className="p-6 sm:p-8 bg-slate-50 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
           <h2 className="text-xl font-black text-slate-800 flex items-center gap-3"><ClipboardList className="text-slate-400" size={24}/> Últimos Registos (Histórico)</h2>
