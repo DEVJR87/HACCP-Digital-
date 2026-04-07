@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Save, AlertCircle, Thermometer, CheckCircle2, XCircle, Sun, Moon, UserCircle, KeyRound, Loader2, FileDown, CalendarDays, Settings, Plus, Trash2, X, Clock, Edit2, ClipboardList, Minus } from 'lucide-react';
+import { Save, AlertCircle, Thermometer, CheckCircle2, XCircle, Sun, Moon, UserCircle, KeyRound, Loader2, FileDown, CalendarDays, Settings, Plus, Trash2, X, Clock, Edit2, ClipboardList, Minus, ShieldCheck } from 'lucide-react';
 import { collection, addDoc, onSnapshot, query, where, getDocs, deleteDoc, doc, orderBy, limit, updateDoc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { logAudit } from '../lib/auditLogger';
@@ -661,7 +661,7 @@ export default function TemperatureForm() {
           <div className="p-6 sm:p-8 bg-gradient-to-r from-slate-900 to-slate-800 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
               <h2 className="text-xl font-bold text-white flex items-center gap-3"><Thermometer className="text-blue-400" size={24} /> Grelha de Equipamentos</h2>
-              <p className="text-slate-400 text-sm mt-1 font-medium">Insira as temperaturas lidas nos visores.</p>
+              <p className="text-blue-100 text-sm mt-2 font-medium flex items-center gap-1.5"><ShieldCheck size={14}/> Manutenção da Cadeia de Frio validada pelo Reg. (CE) 852/2004.</p>
             </div>
             <button type="button" onClick={() => setShowEqModal(true)} className="text-sm font-bold text-white flex items-center gap-2 bg-white/10 hover:bg-white/20 px-5 py-2.5 rounded-xl border border-white/10 transition-all shadow-sm">
               <Settings size={18}/> Gerir Máquinas
