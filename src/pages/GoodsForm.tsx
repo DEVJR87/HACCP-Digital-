@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Save, AlertCircle, Clock, UserCircle, KeyRound, CheckCircle2, Truck, PackageCheck, AlertTriangle, FileDown, Loader2, CalendarDays, Edit2, Trash2, ClipboardList, X, Camera, Sparkles, Plus } from 'lucide-react';
+import { Save, AlertCircle, Clock, UserCircle, KeyRound, CheckCircle2, Truck, PackageCheck, AlertTriangle, FileDown, Loader2, CalendarDays, Edit2, Trash2, ClipboardList, X, Plus, ShieldCheck } from 'lucide-react';
 import { collection, addDoc, onSnapshot, query, where, getDocs, orderBy, limit, deleteDoc, doc, updateDoc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { logAudit } from '../lib/auditLogger';
@@ -47,7 +47,6 @@ export default function GoodsForm() {
   const [datetime, setDatetime] = useState(getCurrentDateTimeLocal());
   const [supplier, setSupplier] = useState('');
   
-  // A LISTA INTELIGENTE DE PRODUTOS DA FATURA
   const [invoiceItems, setInvoiceItems] = useState<InvoiceItem[]>([
     { id: Date.now().toString(), product: '', batch: '', temperature: '', status: 'Aceite', correctiveAction: '' }
   ]);
@@ -58,7 +57,6 @@ export default function GoodsForm() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isScanning, setIsScanning] = useState(false);
 
   const [exportMonth, setExportMonth] = useState(new Date().toISOString().slice(0, 7)); 
   const [isExporting, setIsExporting] = useState(false);
@@ -115,32 +113,6 @@ export default function GoodsForm() {
 
     return () => { unsubStaff(); unsubGoods(); unsubLogs(); };
   }, [companyId]); 
-
-  // --- A MÁGICA DO SCANNER ---
-  const handleSimulateScan = () => {
-    if (!supplier) {
-      setError('Por favor, escreva o nome do Fornecedor antes de digitalizar a fatura.');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
-    
-    setError('');
-    setIsScanning(true);
-    
-    setTimeout(() => {
-      const scannedData: InvoiceItem[] = [
-        { id: Date.now().toString() + '1', product: 'Carne Picada Bovino', batch: 'L-8849', temperature: '', status: 'Aceite', correctiveAction: '' },
-        { id: Date.now().toString() + '2', product: 'Batata Pré-Frita 9mm', batch: 'L-2100', temperature: '', status: 'Aceite', correctiveAction: '' },
-        { id: Date.now().toString() + '3', product: 'Leite Meio Gordo', batch: 'V-12/2026', temperature: '', status: 'Aceite', correctiveAction: '' },
-      ];
-      
-      const existingValidItems = invoiceItems.filter(i => i.product.trim() !== '');
-      setInvoiceItems([...existingValidItems, ...scannedData]);
-      setIsScanning(false);
-      setSuccess('Leitura Concluída! 3 produtos encontrados na fatura. Verifique e adicione as temperaturas necessárias.');
-      setTimeout(() => setSuccess(''), 5000);
-    }, 2500);
-  };
 
   const updateItem = (id: string, field: keyof InvoiceItem, value: any) => {
     setInvoiceItems(prev => prev.map(item => item.id === id ? { ...item, [field]: value } : item));
@@ -450,7 +422,7 @@ export default function GoodsForm() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 mb-8">
         <div>
           <h1 className="text-3xl font-black text-slate-900 flex items-center gap-3 tracking-tight"><Truck className="text-emerald-500" size={36}/> Receção de Mercadorias</h1>
-          <p className="text-slate-500 mt-2 text-lg font-medium">Digitalize faturas e controle lotes/temperaturas rapidamente.</p>
+          <p className="text-slate-500 mt-2 text-lg font-medium">Controlo e registo obrigatório de fornecedores e lotes.</p>
         </div>
       </div>
       
@@ -474,19 +446,10 @@ export default function GoodsForm() {
       <form onSubmit={handleSubmit} className="space-y-6 mb-12">
         <div className="bg-white rounded-[2rem] shadow-lg border border-slate-100 overflow-hidden">
           <div className="p-6 sm:p-8 bg-gradient-to-r from-emerald-500 to-teal-500 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-            <h2 className="text-xl font-bold text-white flex items-center gap-3"><Truck size={24} /> Dados da Guia e Fornecedor</h2>
-            
-            {/* BOTÃO MÁGICO DO SCANNER AI */}
-            <button 
-              type="button" 
-              onClick={handleSimulateScan}
-              disabled={isScanning}
-              className="bg-slate-900 text-emerald-400 hover:text-emerald-300 px-5 py-3 rounded-xl font-black text-sm flex items-center gap-2 shadow-xl border border-emerald-400/20 transform hover:scale-105 active:scale-95 transition-all disabled:opacity-50 disabled:hover:scale-100"
-            >
-              {isScanning ? <Loader2 size={18} className="animate-spin" /> : <Camera size={18} />}
-              {isScanning ? 'A Ler Documento...' : 'Scanner IA (Fatura)'}
-              {!isScanning && <Sparkles size={16} className="text-amber-400 animate-pulse ml-1" />}
-            </button>
+            <div>
+              <h2 className="text-xl font-bold text-white flex items-center gap-3"><Truck size={24} /> Dados da Guia e Fornecedor</h2>
+              <p className="text-emerald-100 text-sm mt-2 font-medium flex items-center gap-1.5"><ShieldCheck size={14}/> Rastreabilidade validada pelo Reg. (CE) 178/2002 e Reg. (CE) 852/2004.</p>
+            </div>
           </div>
           
           <div className="p-6 sm:p-8 grid grid-cols-1 sm:grid-cols-2 gap-6">
