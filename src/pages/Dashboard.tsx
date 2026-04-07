@@ -1,4 +1,4 @@
-import { Thermometer, Droplet, Package, ClipboardCheck, AlertTriangle, Loader2, AlertCircle, Files, X, Wand2, Trash2, ShieldCheck, Clock, CheckCircle2, CalendarOff, KeyRound, UserCircle, Save, Search, Database, ArrowRight, CreditCard, Crown, ChevronLeft } from 'lucide-react';
+import { Thermometer, Droplet, Package, ClipboardCheck, AlertTriangle, Loader2, AlertCircle, Files, X, Wand2, Trash2, ShieldCheck, Clock, CheckCircle2, CalendarOff, KeyRound, UserCircle, Save, Search, Database, ArrowRight, CreditCard, Crown, ChevronLeft, Activity, FileText } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import React, { useState, useEffect } from 'react';
 import { collection, query, where, getDocs, addDoc, deleteDoc, doc, orderBy, limit, updateDoc, getDoc } from 'firebase/firestore';
@@ -50,13 +50,11 @@ export default function Dashboard() {
   const [isClosingDay, setIsClosingDay] = useState(false);
   const [closedError, setClosedError] = useState('');
 
-  // A FUNÇÃO RESTAURADA QUE EU TINHA APAGADO SEM QUERER!
   const handleTitleClick = () => {
     setDevClickCount(prev => prev + 1);
     if (devClickCount >= 6) { setShowDevPanel(true); setDevClickCount(0); }
   };
 
-  // ESTADO PARA O RELÓGIO EM TEMPO REAL
   const [now, setNow] = useState(new Date());
 
   const [stats, setStats] = useState({
@@ -66,7 +64,6 @@ export default function Dashboard() {
   const [diasSemRegisto, setDiasSemRegisto] = useState<number>(0);
   const [docsAExpirar, setDocsAExpirar] = useState<any[]>([]);
 
-  // EFEITO PARA ATUALIZAR O RELÓGIO A CADA SEGUNDO
   useEffect(() => {
     const timer = setInterval(() => {
       setNow(new Date());
@@ -476,8 +473,28 @@ export default function Dashboard() {
   const formattedDate = now.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const capitalizedDate = formattedDate.charAt(0).toUpperCase() + formattedDate.slice(1);
 
+  // --- CÁLCULO DO HEALTH SCORE (IDEIA 3) ---
+  let healthScore = 100;
+  if (diasSemRegisto > 0 && diasSemRegisto !== 999) healthScore -= (diasSemRegisto * 15);
+  healthScore -= (stats.alertas * 10);
+  healthScore -= (stats.alertasOleos * 10);
+  healthScore -= (docsAExpirar.filter(d => d.diffDays < 0).length * 20); // Penaliza forte os caducados
+  healthScore = Math.max(0, healthScore); // Não deixa ir abaixo de 0
+  
+  let healthColor = 'text-emerald-500';
+  let healthBg = 'bg-emerald-50';
+  let healthBorder = 'border-emerald-100';
+  let healthText = 'Sistema Saudável';
+  let HealthIcon = CheckCircle2;
+  
+  if (healthScore < 50) { 
+    healthColor = 'text-red-500'; healthBg = 'bg-red-50'; healthBorder = 'border-red-100'; healthText = 'Risco Crítico'; HealthIcon = AlertTriangle;
+  } else if (healthScore < 90) { 
+    healthColor = 'text-amber-500'; healthBg = 'bg-amber-50'; healthBorder = 'border-amber-100'; healthText = 'Atenção Necessária'; HealthIcon = AlertCircle;
+  }
+
   return (
-    <div className="space-y-6 max-w-6xl mx-auto pb-12 relative">
+    <div className="space-y-6 max-w-6xl mx-auto pb-12 relative animate-in fade-in duration-500">
       
       {/* O BANNER DE 7 DIAS GRÁTIS */}
       {trialDaysLeft !== null && trialDaysLeft <= 7 && companyId !== 'master_junior' && (
@@ -693,7 +710,7 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* UPGRADE PREMIUM: CARTOES ESTATÍSTICAS */}
+      {/* CARTOES ESTATÍSTICAS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex items-center gap-5 hover:shadow-md transition-shadow relative overflow-hidden group">
           <div className="absolute -right-4 -top-4 bg-blue-50 w-24 h-24 rounded-full group-hover:scale-150 transition-transform duration-500 ease-out"></div>
@@ -729,9 +746,10 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {/* BLOCO CENTRAL: AÇÕES E AVISOS */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
-        {/* UPGRADE PREMIUM: AÇÕES RÁPIDAS */}
+        {/* AÇÕES RÁPIDAS */}
         <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-100 p-6">
           <h2 className="text-lg font-bold text-slate-900 mb-6 flex items-center gap-2">Ações Rápidas</h2>
           
@@ -763,14 +781,14 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* UPGRADE PREMIUM: AVISOS CRÍTICOS */}
-        <div className="bg-white rounded-2xl shadow-sm border border-red-100 p-6 relative overflow-hidden">
+        {/* AVISOS CRÍTICOS (FALHAS DO DIA A DIA) */}
+        <div className="bg-white rounded-2xl shadow-sm border border-red-100 p-6 relative overflow-hidden flex flex-col">
           <div className="absolute top-0 left-0 w-1.5 h-full bg-gradient-to-b from-red-400 to-red-600"></div>
           <h2 className="text-lg font-bold text-slate-900 mb-5 flex items-center gap-2 ml-2">
-            <AlertTriangle className="text-red-500 animate-pulse" size={22} /> Avisos Críticos
+            <AlertTriangle className="text-red-500 animate-pulse" size={22} /> Avisos Críticos (Diários)
           </h2>
           
-          <div className="space-y-4 ml-2">
+          <div className="space-y-4 ml-2 flex-1">
             {diasSemRegisto > 0 && diasSemRegisto !== 999 && (
               <div className="flex gap-3 items-start border-b border-slate-50 pb-3">
                 <div className="w-2 h-2 mt-2.5 rounded-full bg-red-600 shrink-0 shadow-[0_0_8px_rgba(220,38,38,0.8)] animate-ping" />
@@ -780,15 +798,6 @@ export default function Dashboard() {
                 </div>
               </div>
             )}
-            {docsAExpirar.length > 0 && docsAExpirar.map((doc, i) => (
-              <div key={i} className="flex gap-3 items-start border-b border-slate-50 pb-3">
-                <div className={`w-2 h-2 mt-2.5 rounded-full shrink-0 ${doc.diffDays < 0 ? 'bg-red-600 animate-bounce' : 'bg-orange-500'}`} />
-                <div>
-                  <p className={`text-sm font-bold ${doc.diffDays < 0 ? 'text-red-700' : 'text-orange-600'} flex items-center gap-1`}><ShieldCheck size={14}/> Documento {doc.diffDays < 0 ? 'Caducado!' : 'a Expirar'}</p>
-                  <p className="text-sm text-slate-600"><strong>{doc.company} ({doc.type})</strong> {doc.diffDays < 0 ? ` expirou há ${Math.abs(doc.diffDays)} dias!` : ` expira daqui a ${doc.diffDays} dias.`}</p>
-                </div>
-              </div>
-            ))}
             {stats.alertas > 0 && (
               <div className="flex gap-3 items-start border-b border-slate-50 pb-3">
                 <div className="w-2 h-2 mt-2.5 rounded-full bg-red-500 shrink-0" />
@@ -808,16 +817,97 @@ export default function Dashboard() {
               </div>
             )}
             
-            {stats.alertas === 0 && diasSemRegisto === 0 && docsAExpirar.length === 0 && (
-              <div className="bg-emerald-50 p-4 rounded-xl border border-emerald-100 flex items-center gap-3">
+            {stats.alertas === 0 && stats.alertasOleos === 0 && diasSemRegisto === 0 && (
+              <div className="bg-emerald-50 p-4 rounded-xl border border-emerald-100 flex items-center gap-3 h-full">
                 <ShieldCheck size={24} className="text-emerald-500" /> 
-                <p className="text-sm text-emerald-700 font-bold">Tudo conforme e atualizado. Bom trabalho!</p>
+                <p className="text-sm text-emerald-700 font-bold">Sem falhas registadas hoje. Bom trabalho!</p>
               </div>
             )}
           </div>
         </div>
       </div>
-      
+
+      {/* NOVO BLOCO: AS 4 IDEIAS DE LUXO DA ASAE */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-6">
+        
+        {/* IDEIA 1 & 2: MANIFESTO LEGAL E RESPONSÁVEL */}
+        <div className="bg-slate-900 rounded-2xl shadow-xl border border-slate-800 p-6 text-white relative overflow-hidden flex flex-col justify-between">
+          <div className="absolute -right-10 -top-10 text-slate-800 opacity-50"><ShieldCheck size={150} /></div>
+          
+          <div className="relative z-10 mb-6">
+            <h3 className="text-lg font-black text-amber-400 mb-3 flex items-center gap-2"><ShieldCheck size={20} /> Política de Segurança</h3>
+            <p className="text-sm text-slate-300 font-medium leading-relaxed italic">
+              "Sistema Integrado de Autocontrolo (HACCP) desenvolvido em estrita conformidade com o Art. 5º do Reg. (CE) 852/2004 e Reg. (CE) 178/2002. Garantimos a rastreabilidade total e monitorização contínua."
+            </p>
+          </div>
+          
+          <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700/50 relative z-10 mt-auto">
+            <p className="text-xs text-slate-400 uppercase tracking-widest font-bold mb-1">Responsável HACCP</p>
+            <p className="text-sm font-bold text-white flex items-center gap-2"><UserCircle size={16} className="text-blue-400" /> {currentUser?.email}</p>
+          </div>
+        </div>
+
+        {/* IDEIA 3: TERMÓMETRO DE SAÚDE (HEALTH SCORE) */}
+        <div className={`rounded-2xl shadow-sm border p-6 flex flex-col items-center justify-center text-center transition-colors ${healthBg} ${healthBorder}`}>
+          <h3 className={`text-sm font-bold uppercase tracking-widest mb-4 ${healthColor}`}>Índice de Conformidade</h3>
+          
+          <div className="relative w-32 h-32 mb-4">
+            {/* Círculo de Fundo */}
+            <svg className="w-full h-full" viewBox="0 0 36 36">
+              <path className="text-slate-200/50" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" strokeWidth="3" />
+              {/* Círculo de Progresso */}
+              <path className={healthColor} strokeDasharray={`${healthScore}, 100`} d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center">
+              <span className={`text-3xl font-black ${healthColor}`}>{healthScore}%</span>
+            </div>
+          </div>
+          
+          <p className={`font-bold flex items-center gap-1.5 ${healthColor}`}>
+            <HealthIcon size={18} /> {healthText}
+          </p>
+        </div>
+
+        {/* IDEIA 4: PRÉ-REQUISITOS (DOCUMENTOS E CERTIFICADOS) */}
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 flex flex-col h-full">
+          <h2 className="text-lg font-bold text-slate-900 mb-5 flex items-center gap-2">
+            <FileText className="text-indigo-500" size={22} /> Controlo de Pré-Requisitos
+          </h2>
+          
+          <div className="space-y-4 flex-1 overflow-y-auto pr-2 custom-scrollbar">
+            {docsAExpirar.length === 0 ? (
+              <div className="bg-indigo-50 p-4 rounded-xl border border-indigo-100 flex items-center justify-center h-full text-center">
+                <div>
+                  <CheckCircle2 size={32} className="text-indigo-400 mx-auto mb-2" /> 
+                  <p className="text-sm text-indigo-700 font-bold">Todos os certificados e visitas externas estão em dia.</p>
+                </div>
+              </div>
+            ) : (
+              docsAExpirar.map((doc, i) => (
+                <div key={i} className="flex gap-3 items-start border-b border-slate-50 pb-3">
+                  <div className={`w-2 h-2 mt-2.5 rounded-full shrink-0 ${doc.diffDays < 0 ? 'bg-red-600 animate-bounce' : 'bg-orange-500'}`} />
+                  <div>
+                    <p className={`text-sm font-bold ${doc.diffDays < 0 ? 'text-red-700' : 'text-orange-600'} flex items-center gap-1`}>
+                      <ShieldCheck size={14}/> Documento {doc.diffDays < 0 ? 'Caducado!' : 'a Expirar'}
+                    </p>
+                    <p className="text-sm text-slate-600 leading-tight mt-1">
+                      <strong>{doc.company} ({doc.type})</strong> 
+                      {doc.diffDays < 0 ? ` expirou há ${Math.abs(doc.diffDays)} dias.` : ` expira daqui a ${doc.diffDays} dias.`}
+                    </p>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+          
+          <Link to="/pragas" className="mt-4 text-xs font-bold text-indigo-600 hover:text-indigo-800 flex items-center justify-center gap-1 pt-4 border-t border-slate-100 transition-colors">
+            Gerir Arquivo Digital <ArrowRight size={14}/>
+          </Link>
+        </div>
+
+      </div>
+
+      {/* DEV PANEL SECRETO */}
       {showDevPanel && (
         <div className="mt-8 bg-slate-900 rounded-2xl p-6 md:p-8 border border-slate-800 shadow-2xl animate-in fade-in slide-in-from-bottom-4 relative overflow-hidden">
           <div className="absolute right-0 top-0 opacity-5"><Database size={200}/></div>
