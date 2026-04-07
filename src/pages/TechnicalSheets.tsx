@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Save, AlertCircle, CheckCircle2, FileText, Loader2, Image as ImageIcon, X, Edit2, Trash2, Building, Upload, FileDown, FileArchive, Link as LinkIcon, ExternalLink, UtensilsCrossed, FileWarning, Info, Wand2 } from 'lucide-react';
+import { Save, AlertCircle, CheckCircle2, FileText, Loader2, Image as ImageIcon, X, Edit2, Trash2, Building, Upload, FileDown, FileArchive, Link as LinkIcon, ExternalLink, UtensilsCrossed, FileWarning, Info, Wand2, ShieldCheck } from 'lucide-react';
 import { collection, addDoc, onSnapshot, query, where, doc, updateDoc, deleteDoc } from 'firebase/firestore'; 
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, storage } from '../lib/firebase';
@@ -461,11 +461,16 @@ export default function TechnicalSheets() {
           <form onSubmit={handleSubmit1} className={`space-y-6 mb-10 transition-all duration-300 ${editingId ? 'ring-4 ring-cyan-500/20 rounded-[2rem]' : ''}`}>
             <div className="bg-white rounded-[2rem] shadow-lg border border-slate-100 overflow-hidden">
               
-              <div className="p-6 sm:p-8 bg-gradient-to-r from-cyan-600 to-blue-500 flex justify-between items-center">
-                <h2 className="text-xl font-bold text-white flex items-center gap-3">
-                  <FileText size={24} /> 
-                  {editingId ? 'A Editar Documento' : 'Dados do Produto / Lote de Fichas'}
-                </h2>
+              <div className="p-6 sm:p-8 bg-gradient-to-r from-cyan-600 to-blue-500 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+                <div>
+                  <h2 className="text-xl font-bold text-white flex items-center gap-3">
+                    <FileText size={24} /> 
+                    {editingId ? 'A Editar Documento' : 'Dados do Produto / Lote de Fichas'}
+                  </h2>
+                  <p className="text-cyan-100 text-sm mt-2 font-medium flex items-center gap-1.5">
+                    <ShieldCheck size={14}/> Arquivo de Fichas Técnicas e de Segurança (FDS) ao abrigo do Anexo II do Reg. (CE) 852/2004.
+                  </p>
+                </div>
                 {editingId && (
                   <button type="button" onClick={resetForm1} className="text-sm font-bold text-cyan-900 hover:text-white flex items-center gap-1 bg-white/90 hover:bg-cyan-800 px-3 py-1.5 rounded-lg shadow-sm transition-colors">
                     <X size={16} /> Cancelar Edição
