@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Save, AlertCircle, Clock, CheckCircle2, Bug, Camera, FileText, Loader2, Image as ImageIcon, X, CalendarOff, Edit2, Trash2, FileDown, FileArchive, Link as LinkIcon, ExternalLink, Upload, Building } from 'lucide-react';
+import { Save, AlertCircle, Clock, CheckCircle2, Bug, Camera, FileText, Loader2, Image as ImageIcon, X, CalendarOff, Edit2, Trash2, FileDown, FileArchive, Link as LinkIcon, ExternalLink, Upload, Building, ShieldCheck } from 'lucide-react';
 import { collection, addDoc, onSnapshot, query, where, doc, updateDoc, deleteDoc } from 'firebase/firestore'; 
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, storage } from '../lib/firebase';
@@ -250,10 +250,15 @@ export default function ExternalServicesForm() {
       <form onSubmit={handleSubmit} className="space-y-6 mb-12">
         <div className={`bg-white rounded-[2rem] shadow-lg border border-slate-100 overflow-hidden transition-all duration-300 ${editingId ? 'ring-4 ring-indigo-500/20' : ''}`}>
           
-          <div className="p-6 sm:p-8 bg-gradient-to-r from-indigo-600 to-blue-500 flex justify-between items-center">
-            <h2 className="text-xl font-bold text-white flex items-center gap-3">
-              <FileText size={24} /> {editingId ? 'Editar Documento' : 'Detalhes da Visita / Serviço'}
-            </h2>
+          <div className="p-6 sm:p-8 bg-gradient-to-r from-indigo-600 to-blue-500 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-white flex items-center gap-3">
+                <FileText size={24} /> {editingId ? 'Editar Documento' : 'Detalhes da Visita / Serviço'}
+              </h2>
+              <p className="text-indigo-100 text-sm mt-2 font-medium flex items-center gap-1.5">
+                <ShieldCheck size={14}/> Dossier de Pré-Requisitos e Serviços Externos validado pelo Reg. (CE) 852/2004 e Legislação Nacional (SST e SCIE).
+              </p>
+            </div>
             {editingId && (
               <button type="button" onClick={resetForm} className="text-sm font-bold text-indigo-900 hover:text-red-700 flex items-center gap-1 bg-white/90 hover:bg-white px-3 py-1.5 rounded-lg shadow-sm transition-colors">
                 <X size={16} /> Cancelar Edição
