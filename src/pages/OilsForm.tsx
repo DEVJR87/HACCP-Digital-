@@ -15,7 +15,7 @@ interface OilLog {
   equipment: string;
   equipmentId: string;
   evaluation: string;
-  polarCompounds: number;
+  polarCompounds: number | null;
   action: string;
   date: string;
   staffName: string;
@@ -180,8 +180,8 @@ export default function OilsForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault(); setError(''); setSuccess('');
 
-    if (!selectedEq || !polarCompounds) {
-      setError('Por favor, selecione o equipamento e insira o valor dos compostos polares.'); return;
+    if (!selectedEq) {
+      setError('Por favor, selecione o equipamento (Fritadeira).'); return;
     }
     if (!staffId || !pin) {
       setError('Por favor, selecione o seu nome e insira o PIN.'); return;
@@ -211,9 +211,9 @@ export default function OilsForm() {
 
     setIsSubmitting(true);
     try {
-      const polarValue = parseFloat(polarCompounds.replace(',', '.'));
+      const polarValue = polarCompounds ? parseFloat(polarCompounds.replace(',', '.')) : null;
       let status = 'ok';
-      if (polarValue > 24 || evaluation === 'Mau') status = 'critical';
+      if ((polarValue !== null && polarValue > 24) || evaluation === 'Mau') status = 'critical';
 
       await addDoc(collection(db, 'oil_logs'), {
         companyId: companyId,
@@ -278,7 +278,7 @@ export default function OilsForm() {
         staff.name, // Nome do funcionário em vez do Master
         'Óleos de Fritura',
         'APAGOU',
-        `Registo de ${logToDelete.equipment} (${logToDelete.polarCompounds}%). Motivo: ${deleteReason}`,
+        `Registo de ${logToDelete.equipment} (${logToDelete.polarCompounds !== null ? logToDelete.polarCompounds + '%' : 'Sem Medição'}). Motivo: ${deleteReason}`,
         logToDelete,
         null
       );
@@ -294,7 +294,7 @@ export default function OilsForm() {
 
   const openEditModal = (log: OilLog) => {
     setEditingLog(log);
-    setEditPolar(log.polarCompounds.toString());
+    setEditPolar(log.polarCompounds !== null ? log.polarCompounds.toString() : '');
     setEditEval(log.evaluation);
     setEditAction(log.action);
   };
@@ -307,9 +307,9 @@ export default function OilsForm() {
       if (!editReason.trim()) throw new Error('O motivo da alteração é obrigatório pela ASAE.');
       const staff = await verifyPinForAction(editStaffId, editPin);
 
-      const polarValue = parseFloat(editPolar.replace(',', '.'));
+      const polarValue = editPolar ? parseFloat(editPolar.replace(',', '.')) : null;
       let status = 'ok';
-      if (polarValue > 24 || editEval === 'Mau') status = 'critical';
+      if ((polarValue !== null && polarValue > 24) || editEval === 'Mau') status = 'critical';
 
       const newData = {
         polarCompounds: polarValue,
@@ -325,7 +325,7 @@ export default function OilsForm() {
         staff.name, // Nome do funcionário em vez do Master
         'Óleos de Fritura',
         'EDITOU',
-        `Alterou de ${editingLog.polarCompounds}% para ${polarValue}%. Motivo: ${editReason}`,
+        `Alterou registo de ${editingLog.equipment} (${polarValue !== null ? polarValue + '%' : 'Visual'}). Motivo: ${editReason}`,
         editingLog,
         newData
       );
@@ -400,7 +400,7 @@ export default function OilsForm() {
             
             <div className="space-y-4 mb-6">
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-1">Aspeto Visual</label>
+                <label className="block text-sm font-bold text-slate-700 mb-1">Aspeto Visual *</label>
                 <select className="w-full p-3 border-2 border-amber-100 rounded-xl focus:ring-4 focus:ring-amber-50 outline-none font-bold" value={editEval} onChange={(e) => setEditEval(e.target.value)}>
                   <option value="Bom">Bom (Claro / Limpo)</option>
                   <option value="Aceitável">Aceitável (Ligeiramente Escuro)</option>
@@ -408,11 +408,11 @@ export default function OilsForm() {
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-1">Compostos Polares (%)</label>
+                <label className="block text-sm font-bold text-slate-700 mb-1">Compostos Polares (%) (Opcional)</label>
                 <input type="number" step="0.1" className="w-full p-3 border-2 border-amber-100 rounded-xl focus:ring-4 focus:ring-amber-50 outline-none font-bold bg-white text-center" value={editPolar} onChange={(e) => setEditPolar(e.target.value)} />
               </div>
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-1">Ação Corretiva</label>
+                <label className="block text-sm font-bold text-slate-700 mb-1">Ação Corretiva *</label>
                 <select className="w-full p-3 border-2 border-amber-100 rounded-xl focus:ring-4 focus:ring-amber-50 outline-none font-bold" value={editAction} onChange={(e) => setEditAction(e.target.value)}>
                   <option value="Nenhuma">Nenhuma Ação (Tudo OK)</option>
                   <option value="Filtrar">Filtragem do Óleo</option>
@@ -443,7 +443,7 @@ export default function OilsForm() {
 
             {modalError && <p className="text-sm text-red-600 bg-red-50 p-3 rounded-lg flex items-center gap-2 mb-6 font-bold"><AlertCircle size={16}/> {modalError}</p>}
 
-            <button onClick={handleSaveEdit} disabled={isEditing || !editPolar} className="w-full py-4 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold transition-colors shadow-lg shadow-amber-500/30 flex justify-center items-center gap-2 disabled:opacity-50">
+            <button onClick={handleSaveEdit} disabled={isEditing} className="w-full py-4 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold transition-colors shadow-lg shadow-amber-500/30 flex justify-center items-center gap-2 disabled:opacity-50">
               {isEditing ? <Loader2 size={20} className="animate-spin" /> : <Save size={20} />} Atualizar e Assinar
             </button>
           </div>
@@ -489,7 +489,7 @@ export default function OilsForm() {
                 {isDone ? (
                   <p className="text-sm text-slate-600 font-medium flex items-center gap-1.5">
                     <CheckCircle2 size={16} className="text-emerald-500" /> 
-                    {log.time} - {log.staffName} ({log.polar}%)
+                    {log.time} - {log.staffName} {log.polar !== null ? `(${log.polar}%)` : ''}
                   </p>
                 ) : (
                   <p className="text-sm text-red-600 font-bold flex items-center gap-1.5"><XCircle size={14}/> Avaliação Pendente</p>
@@ -506,6 +506,7 @@ export default function OilsForm() {
         <div className="bg-white rounded-[2rem] shadow-lg border border-slate-100 overflow-hidden">
           <div className="p-6 sm:p-8 bg-gradient-to-r from-amber-500 to-orange-500">
             <h2 className="text-xl font-bold text-white flex items-center gap-3"><Droplet size={24} /> Detalhes da Avaliação</h2>
+            <p className="text-amber-100 text-sm mt-2 font-medium flex items-center gap-1"><CheckCircle2 size={14}/> Avaliação Sensorial validada pelas Portarias n.º 154/95 e 1135/95.</p>
           </div>
           
           <div className="p-6 sm:p-8">
@@ -533,7 +534,7 @@ export default function OilsForm() {
                 </select>
               </div>
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-2">Compostos Polares (%) *</label>
+                <label className="block text-sm font-bold text-slate-700 mb-2">Compostos Polares (%) (Opcional)</label>
                 <input type="number" step="0.1" placeholder="Ex: 14.5" className="w-full p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none font-black text-lg bg-slate-50 shadow-inner text-center" value={polarCompounds} onChange={(e) => setPolarCompounds(e.target.value)} />
               </div>
               <div>
@@ -611,7 +612,7 @@ export default function OilsForm() {
                     <td className="p-5 text-sm font-bold text-slate-800">{log.equipment}</td>
                     <td className="p-5">
                       <span className={`text-sm font-black px-2.5 py-1 rounded-md ${log.status === 'critical' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-700'}`}>
-                        {log.polarCompounds} %
+                        {log.polarCompounds !== null ? `${log.polarCompounds} %` : '---'}
                       </span>
                     </td>
                     <td className="p-5 text-sm text-slate-600 font-medium">{log.evaluation}</td>
