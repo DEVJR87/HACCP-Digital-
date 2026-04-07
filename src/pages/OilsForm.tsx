@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Save, AlertCircle, Clock, UserCircle, KeyRound, CheckCircle2, Droplet, Loader2, CalendarDays, FileDown, XCircle, Edit2, Trash2, ClipboardList, X } from 'lucide-react';
+import { Save, AlertCircle, Clock, UserCircle, KeyRound, CheckCircle2, Droplet, Loader2, CalendarDays, FileDown, XCircle, Edit2, Trash2, ClipboardList, X, Settings, Plus } from 'lucide-react';
 import { collection, addDoc, onSnapshot, query, where, getDocs, deleteDoc, doc, orderBy, limit, updateDoc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { logAudit } from '../lib/auditLogger';
@@ -55,6 +55,12 @@ export default function OilsForm() {
   const [exportError, setExportError] = useState('');
 
   const [todayOils, setTodayOils] = useState<Record<string, any>>({});
+
+  // ESTADOS PARA GERIR EQUIPAMENTOS (FRITADEIRAS)
+  const [showEqModal, setShowEqModal] = useState(false);
+  const [newEqName, setNewEqName] = useState('');
+  const [isManagingEq, setIsManagingEq] = useState(false);
+  const [eqError, setEqError] = useState('');
 
   // ESTADOS DO HISTÓRICO EDITÁVEL E SEGURANÇA
   const [recentLogs, setRecentLogs] = useState<OilLog[]>([]);
@@ -143,6 +149,23 @@ export default function OilsForm() {
 
     return () => { unsubEq(); unsubStaff(); unsubLogs(); };
   }, [companyId]);
+
+  // --- FUNÇÕES DE GESTÃO DE FRITADEIRAS ---
+  const handleAddEquipment = async (e: React.FormEvent) => {
+    e.preventDefault(); setEqError('');
+    if (!newEqName.trim()) { setEqError('O nome da fritadeira é obrigatório.'); return; }
+    setIsManagingEq(true);
+    try {
+      await addDoc(collection(db, 'equipments'), { companyId: companyId, name: newEqName.trim(), type: 'fritadeira' });
+      setNewEqName('');
+    } catch (err) { setEqError('Erro ao adicionar a fritadeira.'); } finally { setIsManagingEq(false); }
+  };
+
+  const handleDeleteEquipment = async (id: string) => {
+    if (window.confirm('Tem a certeza que quer apagar esta fritadeira?')) {
+      try { await deleteDoc(doc(db, 'equipments', id)); } catch (err) { console.error('Erro ao apagar:', err); }
+    }
+  };
 
   const handleExportPDF = async () => {
     setIsExporting(true); setExportError('');
@@ -343,6 +366,41 @@ export default function OilsForm() {
 
   return (
     <div className="max-w-5xl mx-auto pb-12 relative">
+
+      {/* MODAL DE GERIR EQUIPAMENTOS (FRITADEIRAS) */}
+      {showEqModal && (
+        <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-in fade-in">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-8 max-h-[90vh] flex flex-col border border-slate-100">
+            <div className="flex justify-between items-center mb-6 border-b border-slate-100 pb-4">
+              <h3 className="text-xl font-bold text-slate-900 flex items-center gap-3"><Settings className="text-amber-500"/> Gerir Fritadeiras</h3>
+              <button onClick={() => {setShowEqModal(false); setEqError('');}} className="text-slate-400 hover:text-red-500 bg-slate-100 hover:bg-slate-200 p-2 rounded-full transition-colors"><X size={20} /></button>
+            </div>
+            
+            <form onSubmit={handleAddEquipment} className="mb-6 flex flex-col gap-4">
+              <div className="flex gap-3">
+                <input type="text" placeholder="Nome da Fritadeira (Ex: Fritadeira 1)" className="flex-1 p-4 border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 outline-none text-sm font-medium bg-slate-50 shadow-inner" value={newEqName} onChange={(e) => setNewEqName(e.target.value)} />
+                <button type="submit" disabled={isManagingEq} className="px-5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold flex items-center justify-center disabled:opacity-50 transition-colors shadow-md">
+                  {isManagingEq ? <Loader2 size={20} className="animate-spin" /> : <Plus size={24} />}
+                </button>
+              </div>
+              {eqError && <p className="text-xs text-red-600 font-bold flex items-center gap-1.5 bg-red-50 p-2 rounded-lg"><AlertCircle size={14}/> {eqError}</p>}
+            </form>
+
+            <div className="flex-1 overflow-y-auto pr-2 space-y-3 min-h-[200px] custom-scrollbar">
+              <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-3">Fritadeiras Atuais ({equipments.length})</h4>
+              {equipments.map(eq => (
+                <div key={eq.id} className="flex justify-between items-center p-4 bg-white border border-slate-200 rounded-xl hover:border-amber-300 transition-colors shadow-sm">
+                  <div>
+                    <p className="font-bold text-sm text-slate-800">{eq.name}</p>
+                  </div>
+                  <button onClick={() => handleDeleteEquipment(eq.id)} className="p-2.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors"><Trash2 size={18}/></button>
+                </div>
+              ))}
+              {equipments.length === 0 && <p className="text-sm text-slate-400 text-center py-6 font-medium">Nenhuma fritadeira registada. Adicione a sua primeira acima.</p>}
+            </div>
+          </div>
+        </div>
+      )}
       
       {/* MODAL APAGAR COM SEGURANÇA */}
       {logToDelete && (
@@ -504,9 +562,14 @@ export default function OilsForm() {
       {/* FORMULÁRIO PRINCIPAL */}
       <form onSubmit={handleSubmit} className="space-y-6 mb-12">
         <div className="bg-white rounded-[2rem] shadow-lg border border-slate-100 overflow-hidden">
-          <div className="p-6 sm:p-8 bg-gradient-to-r from-amber-500 to-orange-500">
-            <h2 className="text-xl font-bold text-white flex items-center gap-3"><Droplet size={24} /> Detalhes da Avaliação</h2>
-            <p className="text-amber-100 text-sm mt-2 font-medium flex items-center gap-1"><CheckCircle2 size={14}/> Avaliação Sensorial validada pelas Portarias n.º 154/95 e 1135/95.</p>
+          <div className="p-6 sm:p-8 bg-gradient-to-r from-amber-500 to-orange-500 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-white flex items-center gap-3"><Droplet size={24} /> Detalhes da Avaliação</h2>
+              <p className="text-amber-100 text-sm mt-2 font-medium flex items-center gap-1"><CheckCircle2 size={14}/> Avaliação Sensorial validada pelas Portarias n.º 154/95 e 1135/95.</p>
+            </div>
+            <button type="button" onClick={() => setShowEqModal(true)} className="text-sm font-bold text-white flex items-center gap-2 bg-white/20 hover:bg-white/30 px-5 py-2.5 rounded-xl border border-white/20 transition-all shadow-sm backdrop-blur-sm">
+              <Settings size={18}/> Gerir Fritadeiras
+            </button>
           </div>
           
           <div className="p-6 sm:p-8">
