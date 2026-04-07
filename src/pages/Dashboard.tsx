@@ -62,6 +62,8 @@ export default function Dashboard() {
   });
 
   const [diasSemRegisto, setDiasSemRegisto] = useState<number>(0);
+  const [diasSemLimpeza, setDiasSemLimpeza] = useState<number>(0);
+  const [diasSemOleo, setDiasSemOleo] = useState<number>(0);
   const [docsAExpirar, setDocsAExpirar] = useState<any[]>([]);
 
   useEffect(() => {
@@ -133,26 +135,42 @@ export default function Dashboard() {
       const staffSnap = await getDocs(qStaff);
       setStaffList(staffSnap.docs.map(d => ({ id: d.id, ...d.data() })));
 
+      // CÁLCULO DE DIAS EM ATRASO (Temperaturas, Limpezas e Óleos)
       const qLastTemp = query(collection(db, 'temperature_logs'), where('companyId', '==', companyId), orderBy('date', 'desc'), limit(1));
       const snapLastTemp = await getDocs(qLastTemp);
       if (!snapLastTemp.empty) {
         const lastDateStr = new Date(snapLastTemp.docs[0].data().date).toLocaleDateString('pt-PT');
         const [lastD, lastM, lastY] = lastDateStr.split('/');
         const lastDateLocal = new Date(Number(lastY), Number(lastM) - 1, Number(lastD));
-        
-        const todayLocal = new Date();
-        todayLocal.setHours(0, 0, 0, 0);
-
+        const todayLocal = new Date(); todayLocal.setHours(0, 0, 0, 0);
         if (lastDateLocal.getTime() < todayLocal.getTime()) {
-          const diffTime = todayLocal.getTime() - lastDateLocal.getTime();
-          const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-          setDiasSemRegisto(diffDays);
-        } else {
-          setDiasSemRegisto(0);
-        }
-      } else {
-        setDiasSemRegisto(999);
-      }
+          setDiasSemRegisto(Math.floor((todayLocal.getTime() - lastDateLocal.getTime()) / (1000 * 60 * 60 * 24)));
+        } else setDiasSemRegisto(0);
+      } else setDiasSemRegisto(999);
+
+      const qLastClean = query(collection(db, 'cleaning_logs'), where('companyId', '==', companyId), orderBy('date', 'desc'), limit(1));
+      const snapLastClean = await getDocs(qLastClean);
+      if (!snapLastClean.empty) {
+        const lastDateStr = new Date(snapLastClean.docs[0].data().date).toLocaleDateString('pt-PT');
+        const [lastD, lastM, lastY] = lastDateStr.split('/');
+        const lastDateLocal = new Date(Number(lastY), Number(lastM) - 1, Number(lastD));
+        const todayLocal = new Date(); todayLocal.setHours(0, 0, 0, 0);
+        if (lastDateLocal.getTime() < todayLocal.getTime()) {
+          setDiasSemLimpeza(Math.floor((todayLocal.getTime() - lastDateLocal.getTime()) / (1000 * 60 * 60 * 24)));
+        } else setDiasSemLimpeza(0);
+      } else setDiasSemLimpeza(999);
+
+      const qLastOil = query(collection(db, 'oil_logs'), where('companyId', '==', companyId), orderBy('date', 'desc'), limit(1));
+      const snapLastOil = await getDocs(qLastOil);
+      if (!snapLastOil.empty) {
+        const lastDateStr = new Date(snapLastOil.docs[0].data().date).toLocaleDateString('pt-PT');
+        const [lastD, lastM, lastY] = lastDateStr.split('/');
+        const lastDateLocal = new Date(Number(lastY), Number(lastM) - 1, Number(lastD));
+        const todayLocal = new Date(); todayLocal.setHours(0, 0, 0, 0);
+        if (lastDateLocal.getTime() < todayLocal.getTime()) {
+          setDiasSemOleo(Math.floor((todayLocal.getTime() - lastDateLocal.getTime()) / (1000 * 60 * 60 * 24)));
+        } else setDiasSemOleo(0);
+      } else setDiasSemOleo(999);
 
       const qDocs = query(collection(db, 'external_services'), where('companyId', '==', companyId));
       const snapDocs = await getDocs(qDocs);
@@ -473,12 +491,14 @@ export default function Dashboard() {
   const formattedDate = now.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const capitalizedDate = formattedDate.charAt(0).toUpperCase() + formattedDate.slice(1);
 
-  // --- CÁLCULO DO HEALTH SCORE (IDEIA 3) ---
+  // --- CÁLCULO DO HEALTH SCORE COM RIGOR ASAE ---
   let healthScore = 100;
   if (diasSemRegisto > 0 && diasSemRegisto !== 999) healthScore -= (diasSemRegisto * 15);
+  if (diasSemLimpeza > 0 && diasSemLimpeza !== 999) healthScore -= (diasSemLimpeza * 15);
+  if (diasSemOleo >= 3 && diasSemOleo !== 999) healthScore -= (diasSemOleo * 10);
   healthScore -= (stats.alertas * 10);
   healthScore -= (stats.alertasOleos * 10);
-  healthScore -= (docsAExpirar.filter(d => d.diffDays < 0).length * 20); // Penaliza forte os caducados
+  healthScore -= (docsAExpirar.filter(d => d.diffDays < 0).length * 20); 
   healthScore = Math.max(0, healthScore); // Não deixa ir abaixo de 0
   
   let healthColor = 'text-emerald-500';
@@ -798,6 +818,27 @@ export default function Dashboard() {
                 </div>
               </div>
             )}
+            
+            {diasSemLimpeza > 0 && diasSemLimpeza !== 999 && (
+              <div className="flex gap-3 items-start border-b border-slate-50 pb-3">
+                <div className="w-2 h-2 mt-2.5 rounded-full bg-purple-600 shrink-0 shadow-[0_0_8px_rgba(147,51,234,0.8)] animate-ping" />
+                <div>
+                  <p className="text-sm font-bold text-purple-700 flex items-center gap-1"><ClipboardCheck size={14}/> Falta de Limpezas!</p>
+                  <p className="text-sm text-slate-600 font-medium">A equipa não regista limpezas há {diasSemLimpeza} dia(s).</p>
+                </div>
+              </div>
+            )}
+            
+            {diasSemOleo >= 3 && diasSemOleo !== 999 && (
+              <div className="flex gap-3 items-start border-b border-slate-50 pb-3">
+                <div className="w-2 h-2 mt-2.5 rounded-full bg-amber-600 shrink-0 shadow-[0_0_8px_rgba(217,119,6,0.8)] animate-ping" />
+                <div>
+                  <p className="text-sm font-bold text-amber-700 flex items-center gap-1"><Droplet size={14}/> Avaliação de Óleo Atrasada!</p>
+                  <p className="text-sm text-slate-600 font-medium">A qualidade dos óleos não é vista há {diasSemOleo} dia(s).</p>
+                </div>
+              </div>
+            )}
+
             {stats.alertas > 0 && (
               <div className="flex gap-3 items-start border-b border-slate-50 pb-3">
                 <div className="w-2 h-2 mt-2.5 rounded-full bg-red-500 shrink-0" />
@@ -817,7 +858,7 @@ export default function Dashboard() {
               </div>
             )}
             
-            {stats.alertas === 0 && stats.alertasOleos === 0 && diasSemRegisto === 0 && (
+            {stats.alertas === 0 && stats.alertasOleos === 0 && diasSemRegisto === 0 && diasSemLimpeza === 0 && (diasSemOleo < 3 || diasSemOleo === 999) && (
               <div className="bg-emerald-50 p-4 rounded-xl border border-emerald-100 flex items-center gap-3 h-full">
                 <ShieldCheck size={24} className="text-emerald-500" /> 
                 <p className="text-sm text-emerald-700 font-bold">Sem falhas registadas hoje. Bom trabalho!</p>
