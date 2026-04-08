@@ -537,7 +537,7 @@ export default function Dashboard() {
       {/* NOVO MODAL PREMIUM: JANELA DE PAGAMENTO E PLANOS */}
       {showUpgradeModal && (
         <div className="fixed inset-0 bg-slate-900/90 backdrop-blur-sm flex items-center justify-center z-[100] p-4 animate-in fade-in duration-300" onClick={() => setShowUpgradeModal(false)}>
-          <div className="bg-white rounded-[2.5rem] shadow-[0_0_80px_rgba(0,0,0,0.5)] max-w-6xl w-full max-h-[95vh] overflow-y-auto relative p-6 sm:p-12 text-center border border-slate-100" onClick={e => e.stopPropagation()}>
+          <div className="bg-white rounded-[2.5rem] shadow-[0_0_80px_rgba(0,0,0,0.5)] max-w-6xl w-full max-h-[85vh] sm:max-h-[95vh] overflow-y-auto relative p-6 pb-12 sm:p-12 text-center border border-slate-100" onClick={e => e.stopPropagation()}>
             <button onClick={() => setShowUpgradeModal(false)} className="absolute top-6 right-6 sm:top-10 sm:right-10 text-slate-400 hover:text-red-500 bg-slate-100 hover:bg-slate-200 p-3 rounded-full transition-all z-[110]">
               <X size={28} />
             </button>
@@ -622,11 +622,11 @@ export default function Dashboard() {
               </ol>
             </div>
 
-            <div className="flex flex-col items-center gap-6 mt-8">
+            <div className="flex flex-col items-center gap-6 mt-8 pb-10 sm:pb-0">
               <button onClick={() => setShowUpgradeModal(false)} className="flex items-center gap-2 text-slate-500 hover:text-slate-900 font-bold transition-colors text-lg bg-slate-100 px-8 py-4 rounded-2xl hover:bg-slate-200">
                 <ChevronLeft size={24} /> Voltar ao Dashboard
               </button>
-              <p className="text-xs font-bold text-slate-400 tracking-widest uppercase">Sistema desenvolvido por JuniorDev - Todos os direitos reservados.</p>
+              <p className="text-xs font-bold text-slate-400 tracking-widest uppercase text-center px-4">Sistema desenvolvido por JuniorDev - Todos os direitos reservados.</p>
             </div>
           </div>
         </div>
