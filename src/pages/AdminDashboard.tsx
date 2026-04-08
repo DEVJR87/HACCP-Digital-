@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { collection, getDocs, doc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
-import { Shield, Crown, Ban, Clock, Search, X, Loader2, AlertTriangle, Building, Mail, Calendar, Star, Users, CalendarPlus, MoreVertical, CalendarDays, Save, CalendarClock, Trash2 } from 'lucide-react';
+import { Shield, Crown, Ban, Clock, Search, X, Loader2, AlertTriangle, Building, Mail, Calendar, Star, Users, CalendarPlus, MoreVertical, CalendarDays, Save, CalendarClock, Trash2, Activity } from 'lucide-react';
 
 interface CompanyData {
   id: string;
@@ -11,6 +11,7 @@ interface CompanyData {
   status: 'trial' | 'active' | 'suspended';
   trialEndsAt?: string;
   createdAt?: string;
+  lastActiveAt?: string; // NOVO: Campo para saber a última vez que esteve online
 }
 
 export default function AdminDashboard() {
@@ -21,7 +22,7 @@ export default function AdminDashboard() {
   const [selectedCompany, setSelectedCompany] = useState<CompanyData | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   
-  // NOVO: Estado para a Data Personalizada
+  // Estado para a Data Personalizada
   const [customDate, setCustomDate] = useState('');
 
   const fetchCompanies = async () => {
@@ -106,7 +107,7 @@ export default function AdminDashboard() {
     handleUpdateStatus(selectedCompany.id, 'trial', baseDate.toISOString());
   };
 
-  // NOVO: Função para gravar a Data Personalizada (escolhida no calendário)
+  // Função para gravar a Data Personalizada (escolhida no calendário)
   const handleCustomDateSubmit = () => {
     if (!selectedCompany || !customDate) return;
     const fullDate = new Date(customDate);
@@ -114,7 +115,7 @@ export default function AdminDashboard() {
     handleUpdateStatus(selectedCompany.id, 'trial', fullDate.toISOString());
   };
 
-  // NOVO: Abre o modal e coloca a data do cliente no campo do calendário
+  // Abre o modal e coloca a data do cliente no campo do calendário
   const openCompanyModal = (client: CompanyData) => {
     setSelectedCompany(client);
     if (client.trialEndsAt) {
@@ -122,6 +123,19 @@ export default function AdminDashboard() {
     } else {
       setCustomDate(new Date().toISOString().split('T')[0]);
     }
+  };
+
+  // NOVO: Função para calcular o status "Online / Offline"
+  const getOnlineStatus = (lastActiveAt?: string) => {
+    if (!lastActiveAt) return { online: false, text: 'Offline' };
+    
+    const diffMs = new Date().getTime() - new Date(lastActiveAt).getTime();
+    const diffMins = Math.floor(diffMs / 60000);
+    
+    if (diffMins < 10) return { online: true, text: 'Online agora' };
+    if (diffMins < 60) return { online: false, text: `Há ${diffMins} min` };
+    if (diffMins < 1440) return { online: false, text: `Há ${Math.floor(diffMins / 60)}h` };
+    return { online: false, text: `Há ${Math.floor(diffMins / 1440)} dias` };
   };
 
   const filteredCompanies = companies.filter(c => 
@@ -138,10 +152,10 @@ export default function AdminDashboard() {
       
       {selectedCompany && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md flex items-center justify-center z-50 p-4 animate-in fade-in zoom-in-95 duration-200">
-          <div className="bg-[#0f172a] border border-slate-700 rounded-3xl shadow-[0_0_80px_rgba(0,0,0,0.6)] max-w-xl w-full p-8 relative overflow-hidden ring-1 ring-white/10">
-            <button onClick={() => setSelectedCompany(null)} className="absolute top-6 right-6 text-slate-400 hover:text-red-400 transition-colors bg-slate-800/50 hover:bg-slate-800 p-2 rounded-full"><X size={20} /></button>
+          <div className="bg-[#0f172a] border border-slate-700 rounded-3xl shadow-[0_0_80px_rgba(0,0,0,0.6)] max-w-xl w-full p-8 relative overflow-hidden ring-1 ring-white/10 max-h-[95vh] overflow-y-auto">
+            <button onClick={() => setSelectedCompany(null)} className="absolute top-6 right-6 text-slate-400 hover:text-red-400 transition-colors bg-slate-800/50 hover:bg-slate-800 p-2 rounded-full z-10"><X size={20} /></button>
             
-            <div className="flex items-center gap-4 mb-6 border-b border-slate-800/80 pb-6">
+            <div className="flex items-center gap-4 mb-6 border-b border-slate-800/80 pb-6 mt-4 sm:mt-0">
               <div className="bg-amber-500/10 p-4 rounded-2xl border border-amber-500/20 text-amber-400 shadow-[0_0_15px_rgba(251,191,36,0.15)]">
                 <Building size={32} />
               </div>
@@ -188,7 +202,6 @@ export default function AdminDashboard() {
               </button>
             </div>
 
-            {/* NOVO: SECÇÃO DE DATA EXATA (Para dar apenas X dias) */}
             <div className="mb-8 p-4 bg-slate-900/50 rounded-xl border border-slate-700/50">
               <label className="text-xs font-black text-slate-400 uppercase tracking-widest block mb-3 flex items-center gap-2">
                 <CalendarClock size={16} /> Ou defina uma data de corte exata:
@@ -210,7 +223,7 @@ export default function AdminDashboard() {
               </div>
             </div>
 
-            <div className="flex gap-3 border-t border-slate-800 pt-6">
+            <div className="flex flex-col sm:flex-row gap-3 border-t border-slate-800 pt-6">
               <button onClick={() => handleUpdateStatus(selectedCompany.id, 'active')} disabled={actionLoading} className="flex-1 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white py-3.5 rounded-xl font-bold flex flex-col justify-center items-center gap-0.5 transition-all disabled:opacity-50 shadow-[0_0_20px_rgba(16,185,129,0.3)] hover:shadow-[0_0_30px_rgba(16,185,129,0.5)] border border-emerald-400/50">
                 <span className="flex items-center gap-2 text-sm"><Star size={18} /> Dar Vitalício</span>
                 <span className="text-[10px] font-bold text-emerald-100 uppercase tracking-widest">(699€ Único)</span>
@@ -275,8 +288,9 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+          {/* ADICIONADO min-w-[1000px] PARA FORÇAR O SCROLL HORIZONTAL NO TELEMÓVEL E NÃO ESMAGAR A TABELA */}
+          <div className="overflow-x-auto custom-scrollbar">
+            <table className="w-full text-left border-collapse min-w-[1000px]">
               <thead>
                 <tr className="bg-slate-950/80 text-slate-400 text-xs uppercase tracking-widest border-b border-slate-800">
                   <th className="p-6 font-black w-1/3">Restaurante / Empresa</th>
@@ -294,12 +308,24 @@ export default function AdminDashboard() {
                 ) : (
                   filteredCompanies.map(client => {
                     const isExpired = client.status === 'trial' && client.trialEndsAt && new Date(client.trialEndsAt) < new Date();
+                    const onlineStatus = getOnlineStatus(client.lastActiveAt);
                     
                     return (
                       <tr key={client.id} className="hover:bg-slate-800/40 transition-colors group">
                         <td className="p-6">
                           <p className="font-black text-white text-lg group-hover:text-amber-400 transition-colors">{client.companyName || 'Sem Nome Definido'}</p>
-                          <p className="text-[10px] text-slate-600 font-mono mt-1 uppercase tracking-widest">ID: {client.id}</p>
+                          
+                          {/* INDICADOR ONLINE / OFFLINE (HEARTBEAT) */}
+                          <div className="flex items-center gap-3 mt-2">
+                            <span className="text-[10px] text-slate-500 font-mono uppercase tracking-widest">ID: {client.id.substring(0,8)}...</span>
+                            <span className="text-slate-700">|</span>
+                            <div className="flex items-center gap-1.5" title="Última atividade na App">
+                              <div className={`w-2 h-2 rounded-full ${onlineStatus.online ? 'bg-emerald-500 animate-pulse shadow-[0_0_8px_rgba(16,185,129,0.8)]' : 'bg-slate-600'}`} />
+                              <span className={`text-[10px] font-bold uppercase tracking-widest ${onlineStatus.online ? 'text-emerald-400' : 'text-slate-500'}`}>
+                                {onlineStatus.text}
+                              </span>
+                            </div>
+                          </div>
                         </td>
                         <td className="p-6 text-slate-300 font-medium">{client.email}</td>
                         <td className="p-6">
