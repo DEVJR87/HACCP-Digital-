@@ -3,7 +3,7 @@ import { Thermometer, Droplet, Package, ClipboardCheck, ShieldCheck, LayoutDashb
 import { useState, useEffect } from 'react';
 import { cn } from '../lib/utils';
 import { useAuth } from '../contexts/AuthContext';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot, updateDoc } from 'firebase/firestore'; // NOVO: Adicionado updateDoc
 import { db } from '../lib/firebase';
 
 export default function Layout() {
@@ -14,9 +14,10 @@ export default function Layout() {
   const [companyStatus, setCompanyStatus] = useState<any>(null);
   const [loadingStatus, setLoadingStatus] = useState(true);
 
-  // NOVO: Estado para monitorizar a ligação (Nativo do Navegador)
+  // Estado para monitorizar a ligação (Nativo do Navegador)
   const [isOnline, setIsOnline] = useState(navigator.onLine);
 
+  // 1. SENSOR DE INTERNET E ESTADO DA CONTA
   useEffect(() => {
     // SENSOR DE LIGAÇÃO NATIVO (Não gasta leituras do Firebase)
     const handleOnline = () => setIsOnline(true);
@@ -54,6 +55,34 @@ export default function Layout() {
       window.removeEventListener('offline', handleOffline);
       unsubStatus();
     };
+  }, [companyId]);
+
+  // 2. NOVO: MOTOR INVISÍVEL DE BATIMENTO CARDÍACO (ONLINE / OFFLINE)
+  useEffect(() => {
+    // Se não há empresa ou se for o Master/CEO, não envia batimento (para não sujar a base de dados)
+    if (!companyId || companyId === 'master_junior') return;
+
+    const sendHeartbeat = async () => {
+      // Só envia se tiver internet para não dar erros de consola
+      if (navigator.onLine) {
+        try {
+          await updateDoc(doc(db, 'companies', companyId), {
+            lastActiveAt: new Date().toISOString()
+          });
+        } catch (error) {
+          console.error("Erro a enviar batimento cardíaco:", error);
+        }
+      }
+    };
+
+    // 1º Pulso: Dispara mal o cliente faz login e entra na app
+    sendHeartbeat();
+
+    // Pulso contínuo: A cada 3 minutos (180.000 ms), atualiza a hora no Firebase de forma silenciosa
+    const heartbeatInterval = setInterval(sendHeartbeat, 180000);
+
+    // Limpeza: Se o utilizador fechar a página ou deslogar, o motor desliga-se
+    return () => clearInterval(heartbeatInterval);
   }, [companyId]);
 
   const navigation = [
@@ -100,7 +129,7 @@ export default function Layout() {
             <span className="text-xl font-black text-white tracking-tight">HACCP <span className="text-blue-500">Digital</span></span>
           </div>
 
-          {/* NOVO: INDICADOR DE STATUS PREMIUM NA SIDEBAR */}
+          {/* INDICADOR DE STATUS PREMIUM NA SIDEBAR */}
           <div className="px-6 mb-6">
             <div className={cn(
               "flex items-center gap-2 px-4 py-2.5 rounded-2xl border transition-all duration-500",
