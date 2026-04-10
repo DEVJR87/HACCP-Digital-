@@ -1,8 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Save, AlertCircle, Clock, CheckCircle2, Bug, Camera, FileText, Loader2, Image as ImageIcon, X, CalendarOff, Edit2, Trash2, FileDown, FileArchive, Link as LinkIcon, ExternalLink, Upload, Building, ShieldCheck } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Save, AlertCircle, Clock, CheckCircle2, Bug, FileText, Loader2, X, CalendarOff, Edit2, Trash2, FileDown, FileArchive, Link as LinkIcon, ExternalLink, Building, ShieldCheck, Info } from 'lucide-react';
 import { collection, addDoc, onSnapshot, query, where, doc, updateDoc, deleteDoc } from 'firebase/firestore'; 
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { db, storage } from '../lib/firebase';
+import { db } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 
 interface ServiceRecord {
@@ -12,7 +11,7 @@ interface ServiceRecord {
   type: string;
   company: string;
   observations: string;
-  image: string | null; 
+  image?: string | null; // Mantido apenas para compatibilidade com registos antigos
   fileType?: 'image' | 'pdf' | 'zip' | null;
   externalLink?: string; 
 }
@@ -35,20 +34,13 @@ export default function ExternalServicesForm() {
   const [serviceType, setServiceType] = useState('Controlo de Pragas');
   const [company, setCompany] = useState('');
   const [observations, setObservations] = useState('');
-  
-  const [fileData, setFileData] = useState<string | null>(null);
-  const [fileToUpload, setFileToUpload] = useState<File | null>(null);
-  const [fileType, setFileType] = useState<'image' | 'pdf' | 'zip' | null>(null);
   const [externalLink, setExternalLink] = useState('');
   
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // NOVO: MODAL DE APAGAR PREMIUM
+  // MODAL DE APAGAR PREMIUM
   const [logToDelete, setLogToDelete] = useState<ServiceRecord | null>(null);
 
   const serviceTypes = [
@@ -82,61 +74,10 @@ export default function ExternalServicesForm() {
     return () => unsub();
   }, [companyId]);
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setError('');
-
-    if (file.type === 'application/pdf') {
-      if (file.size > 800 * 1024) {
-        setError('Este PDF é muito grande (máx. 800KB). Use a caixa de "Link da Nuvem" ao lado.');
-        return;
-      }
-      setFileToUpload(file);
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onload = (event) => { setFileData(event.target?.result as string); setFileType('pdf'); };
-    } 
-    else if (file.type === 'application/zip' || file.type === 'application/x-zip-compressed' || file.name.endsWith('.zip')) {
-      if (file.size > 800 * 1024) { 
-        setError('Este ficheiro ZIP é muito grande (máx. 800KB). Use a caixa de "Link da Nuvem" ao lado.');
-        return;
-      }
-      setFileToUpload(file);
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onload = (event) => { setFileData(event.target?.result as string); setFileType('zip'); };
-    }
-    else if (file.type.startsWith('image/')) {
-      setFileToUpload(file);
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onload = (event) => {
-        const img = new Image();
-        img.src = event.target?.result as string;
-        img.onload = () => {
-          const canvas = document.createElement('canvas');
-          const MAX_WIDTH = 800; 
-          const scaleSize = MAX_WIDTH / img.width;
-          canvas.width = MAX_WIDTH;
-          canvas.height = img.height * scaleSize;
-          const ctx = canvas.getContext('2d');
-          ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
-          setFileData(canvas.toDataURL('image/jpeg', 0.6));
-          setFileType('image');
-        };
-      };
-    } else {
-      setError('Formato não suportado. Use PDF, ZIP ou Fotos.');
-    }
-  };
-
   const resetForm = () => {
     setEditingId(null); setDatetime(getCurrentDateTimeLocal()); setValidUntil('');
     setServiceType('Controlo de Pragas'); setCompany(''); setObservations('');
-    setFileData(null); setFileToUpload(null); setFileType(null); setExternalLink('');
-    if (fileInputRef.current) fileInputRef.current.value = '';
+    setExternalLink('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -146,23 +87,13 @@ export default function ExternalServicesForm() {
     setIsSubmitting(true);
 
     try {
-      let finalImageUrl = fileData;
-
-      if (fileToUpload) {
-        const fileExtension = fileToUpload.name.split('.').pop();
-        const fileName = `external_services/${companyId}/${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExtension}`;
-        const storageRef = ref(storage, fileName);
-        await uploadBytes(storageRef, fileToUpload);
-        finalImageUrl = await getDownloadURL(storageRef);
-      }
-
       const payload = {
         companyId: companyId, 
         date: new Date(datetime).toISOString(),
         validUntil: validUntil ? new Date(validUntil).toISOString() : null,
-        type: serviceType, company, observations,
-        image: finalImageUrl,
-        fileType: fileType || (finalImageUrl ? 'image' : null),
+        type: serviceType, 
+        company, 
+        observations,
         externalLink: externalLink.trim()
       };
 
@@ -175,7 +106,11 @@ export default function ExternalServicesForm() {
       }
       resetForm();
       setTimeout(() => setSuccess(''), 3000);
-    } catch (err) { setError('Erro ao guardar.'); } finally { setIsSubmitting(false); }
+    } catch (err) { 
+      setError('Erro ao guardar.'); 
+    } finally { 
+      setIsSubmitting(false); 
+    }
   };
 
   const handleEdit = (rec: ServiceRecord) => {
@@ -186,7 +121,6 @@ export default function ExternalServicesForm() {
     setValidUntil(rec.validUntil ? rec.validUntil.split('T')[0] : '');
     setServiceType(rec.type); setCompany(rec.company); setObservations(rec.observations || '');
     setExternalLink(rec.externalLink || '');
-    setFileData(rec.image); setFileType(rec.fileType || (rec.image?.startsWith('data:application/pdf') ? 'pdf' : 'image'));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -229,21 +163,11 @@ export default function ExternalServicesForm() {
         </div>
       )}
 
-      {/* MODAL DE IMAGEM */}
-      {selectedImage && (
-        <div className="fixed inset-0 bg-slate-900/90 backdrop-blur-sm flex items-center justify-center z-50 p-4" onClick={() => setSelectedImage(null)}>
-          <div className="relative max-w-4xl w-full">
-            <button className="absolute -top-12 right-0 text-white hover:text-red-400 p-2 transition-colors"><X size={32} /></button>
-            <img src={selectedImage} className="w-full h-auto max-h-[85vh] object-contain rounded-2xl shadow-2xl" />
-          </div>
-        </div>
-      )}
-
       {/* CABEÇALHO */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 mb-8">
         <div>
           <h1 className="text-3xl font-black text-slate-900 flex items-center gap-3 tracking-tight"><Bug className="text-indigo-500" size={36}/> Serviços Externos</h1>
-          <p className="text-slate-500 mt-2 text-lg font-medium">Registe visitas e anexe os certificados ou relatórios técnicos.</p>
+          <p className="text-slate-500 mt-2 text-lg font-medium">Registe visitas e anexe os links dos certificados na nuvem.</p>
         </div>
       </div>
 
@@ -256,7 +180,7 @@ export default function ExternalServicesForm() {
                 <FileText size={24} /> {editingId ? 'Editar Documento' : 'Detalhes da Visita / Serviço'}
               </h2>
               <p className="text-indigo-100 text-sm mt-2 font-medium flex items-center gap-1.5">
-                <ShieldCheck size={14}/> Dossier de Pré-Requisitos e Serviços Externos validado pelo Reg. (CE) 852/2004 e Legislação Nacional (SST e SCIE).
+                <ShieldCheck size={14}/> Dossier validado pelo Reg. (CE) 852/2004 e Legislação Nacional.
               </p>
             </div>
             {editingId && (
@@ -295,33 +219,40 @@ export default function ExternalServicesForm() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-8 pt-6 border-t border-slate-100">
-              <div className="p-5 border-2 border-dashed border-indigo-200 rounded-2xl bg-indigo-50/50 flex flex-col justify-center transition-colors hover:border-indigo-400 group">
-                <label className="block text-sm font-bold text-indigo-900 mb-3 flex items-center gap-2">
-                  <Upload className="text-indigo-600" /> Anexo Leve (&lt; 800KB)
-                </label>
-                
-                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
-                  <label className="cursor-pointer bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-3 rounded-xl text-sm font-bold transition-all shadow-md hover:shadow-lg flex items-center gap-2 transform group-hover:-translate-y-0.5">
-                    <Upload size={18} /> {fileData ? 'Substituir Ficheiro' : 'Escolher ZIP/PDF/Foto'}
-                    <input type="file" accept="image/*,application/pdf,.zip,application/zip" capture="environment" className="hidden" onChange={handleFileUpload} ref={fileInputRef} />
+            {/* CAIXA DE LINK PREMIUM COM TUTORIAL */}
+            <div className="mt-8 pt-6 border-t border-slate-100">
+              <div className="p-6 border-2 border-slate-200 rounded-2xl bg-slate-50/80 flex flex-col justify-center transition-colors hover:border-blue-300 relative group">
+                <div className="flex items-center gap-2 mb-3">
+                  <label className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                    <LinkIcon size={18} className="text-blue-600" /> 
+                    Link da Nuvem (Google Drive, Dropbox, iCloud)
                   </label>
                   
-                  {fileData && (
-                    <div className="flex items-center gap-2 bg-white px-4 py-3 rounded-xl border border-indigo-100 shadow-sm">
-                      {fileType === 'image' ? <ImageIcon size={20} className="text-emerald-600"/> : fileType === 'zip' ? <FileArchive size={20} className="text-amber-600"/> : <FileText size={20} className="text-red-600"/>}
-                      <span className="text-xs text-emerald-600 font-bold whitespace-nowrap">Anexado!</span>
-                      <button type="button" onClick={() => {setFileData(null); setFileToUpload(null); setFileType(null); if(fileInputRef.current) fileInputRef.current.value = '';}} className="p-1.5 bg-red-50 text-red-400 hover:text-red-600 hover:bg-red-100 rounded-lg transition-colors ml-1"><X size={16}/></button>
+                  {/* ÍCONE DE INFORMAÇÃO COM TOOLTIP (BALÃO) */}
+                  <div className="relative flex items-center">
+                    <Info size={18} className="text-slate-400 cursor-pointer hover:text-blue-600 transition-colors" />
+                    
+                    {/* O Balão que aparece ao passar o rato */}
+                    <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 w-64 p-4 bg-slate-900 text-white text-xs rounded-2xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-300 shadow-2xl z-20 pointer-events-none">
+                      <p className="font-black text-amber-400 mb-2 uppercase tracking-widest text-[10px]">Como adicionar o anexo:</p>
+                      <ol className="space-y-1.5 font-medium text-slate-300">
+                        <li><strong className="text-white">1.</strong> Guarde o PDF no seu Google Drive (ou similar).</li>
+                        <li><strong className="text-white">2.</strong> Clique em "Partilhar" e escolha a opção "Qualquer pessoa com o link".</li>
+                        <li><strong className="text-white">3.</strong> Copie o link e cole-o nesta caixa.</li>
+                      </ol>
+                      {/* Seta do balão */}
+                      <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-slate-900 rotate-45"></div>
                     </div>
-                  )}
+                  </div>
                 </div>
-              </div>
-
-              <div className="p-5 border-2 border-slate-200 rounded-2xl bg-slate-50 flex flex-col justify-center">
-                <label className="block text-sm font-bold text-slate-700 mb-2 flex items-center gap-2">
-                  <LinkIcon size={18} className="text-blue-500" /> Link da Nuvem (&gt; 800KB)
-                </label>
-                <input type="url" placeholder="Ex: Link do Google Drive, OneDrive..." className="w-full p-3.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm shadow-inner" value={externalLink} onChange={(e) => setExternalLink(e.target.value)} />
+                
+                <input 
+                  type="url" 
+                  placeholder="Cole aqui o link partilhado (Ex: https://drive.google.com/...)" 
+                  className="w-full p-4 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm font-medium shadow-inner bg-white" 
+                  value={externalLink} 
+                  onChange={(e) => setExternalLink(e.target.value)} 
+                />
               </div>
             </div>
           </div>
@@ -379,20 +310,23 @@ export default function ExternalServicesForm() {
                   {rec.observations && <p className="text-sm text-slate-500 mb-5 font-medium bg-slate-50 p-3 rounded-xl border border-slate-100 italic line-clamp-3">"{rec.observations}"</p>}
                   
                   <div className="mt-auto space-y-2 pt-4 border-t border-slate-100">
-                    {rec.image && (
-                      <button onClick={() => (isZip || isPdf) ? downloadFile(rec.image!, rec.company, isZip ? 'zip' : 'pdf') : setSelectedImage(rec.image)} 
-                        className={`w-full py-3 rounded-xl text-sm font-bold border flex justify-center items-center gap-2 transition-all hover:shadow-sm ${isZip ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200' : isPdf ? 'bg-red-50 hover:bg-red-100 text-red-700 border-red-200' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'}`}>
-                        {isZip ? <FileArchive size={18}/> : isPdf ? <FileDown size={18}/> : <ImageIcon size={18}/>} 
-                        {isZip ? 'Descarregar ZIP' : isPdf ? 'Descarregar PDF' : 'Ver Documento (Foto)'}
-                      </button>
-                    )}
+                    {/* Botão de Link Externo Novo */}
                     {rec.externalLink && (
                       <a href={rec.externalLink} target="_blank" rel="noopener noreferrer" className="w-full py-3 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-xl text-sm font-bold border border-blue-200 flex justify-center items-center gap-2 transition-all hover:shadow-sm">
-                        <ExternalLink size={18}/> Abrir Link Externo
+                        <ExternalLink size={18}/> Abrir Link do Anexo
                       </a>
                     )}
+                    {/* Botões Antigos (mantidos para não quebrar o que já foi guardado antes) */}
+                    {rec.image && !rec.externalLink && (
+                      <button onClick={() => (isZip || isPdf) ? downloadFile(rec.image!, rec.company, isZip ? 'zip' : 'pdf') : window.open(rec.image, '_blank')} 
+                        className={`w-full py-3 rounded-xl text-sm font-bold border flex justify-center items-center gap-2 transition-all hover:shadow-sm ${isZip ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200' : isPdf ? 'bg-red-50 hover:bg-red-100 text-red-700 border-red-200' : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'}`}>
+                        {isZip ? <FileArchive size={18}/> : isPdf ? <FileDown size={18}/> : <FileText size={18}/>} 
+                        {isZip ? 'Descarregar ZIP (Antigo)' : isPdf ? 'Descarregar PDF (Antigo)' : 'Ver Documento (Antigo)'}
+                      </button>
+                    )}
+                    
                     {!rec.image && !rec.externalLink && (
-                      <div className="w-full text-center py-3 text-sm font-medium text-slate-400 bg-slate-50 rounded-xl border border-slate-100 border-dashed">Sem anexo</div>
+                      <div className="w-full text-center py-3 text-sm font-medium text-slate-400 bg-slate-50 rounded-xl border border-slate-100 border-dashed">Sem anexo registado</div>
                     )}
                   </div>
                 </div>
