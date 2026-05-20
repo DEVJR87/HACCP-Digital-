@@ -138,10 +138,10 @@ export default function Layout() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-12 text-left">
               {/* PLANO MENSAL */}
-              <div className="bg-slate-50 p-6 rounded-3xl border border-slate-200 flex flex-col hover:border-blue-300 transition-all group">
+              <div className="bg-white p-6 rounded-3xl border border-slate-200 flex flex-col hover:border-slate-300 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 group shadow-sm">
                 <h3 className="text-slate-800 font-bold text-xl mb-2">Mensal</h3>
                 <div className="flex items-baseline gap-1 mb-8">
-                  <span className="text-4xl font-black text-slate-900">19€</span>
+                  <span className="text-4xl font-black text-slate-900">29,90€</span>
                   <span className="text-slate-500 font-medium">/mês</span>
                 </div>
                 <ul className="space-y-3 mb-8 flex-1 text-slate-600 text-sm">
@@ -151,10 +151,10 @@ export default function Layout() {
               </div>
 
               {/* PLANO TRIMESTRAL */}
-              <div className="bg-slate-50 p-6 rounded-3xl border border-slate-200 flex flex-col hover:border-blue-300 transition-all group">
+              <div className="bg-white p-6 rounded-3xl border border-slate-200 flex flex-col hover:border-slate-300 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 group shadow-sm">
                 <h3 className="text-slate-800 font-bold text-xl mb-2">Trimestral</h3>
                 <div className="flex items-baseline gap-1 mb-8">
-                  <span className="text-4xl font-black text-slate-900">57€</span>
+                  <span className="text-4xl font-black text-slate-900">79,90€</span>
                   <span className="text-slate-500 font-medium">/trim</span>
                 </div>
                 <ul className="space-y-3 mb-8 flex-1 text-slate-600 text-sm">
@@ -164,14 +164,14 @@ export default function Layout() {
               </div>
 
               {/* PLANO ANUAL */}
-              <div className="bg-white p-6 rounded-3xl border-2 border-blue-600 flex flex-col relative ring-8 ring-blue-600/5 shadow-2xl transform lg:scale-105">
-                <div className="absolute -top-4 left-1/2 -translate-x-1/2 bg-blue-600 text-white text-[10px] font-black px-4 py-1.5 rounded-full uppercase tracking-widest">Mais Escolhido</div>
+              <div className="bg-gradient-to-b from-blue-50 to-white p-6 rounded-3xl border-2 border-blue-600 flex flex-col relative ring-8 ring-blue-600/10 shadow-2xl transform lg:scale-105 z-10">
+                <div className="absolute -top-4 left-1/2 -translate-x-1/2 bg-blue-600 text-white text-[10px] font-black px-4 py-1.5 rounded-full uppercase tracking-widest shadow-md">Mais Escolhido</div>
                 <h3 className="text-slate-900 font-bold text-xl mb-2 mt-2">Anual</h3>
                 <div className="flex items-baseline gap-1 mb-2">
-                  <span className="text-5xl font-black text-blue-600">190€</span>
+                  <span className="text-5xl font-black text-blue-600">329,90€</span>
                   <span className="text-slate-500 font-medium">/ano</span>
                 </div>
-                <div className="text-[10px] bg-amber-100 text-amber-800 font-black px-3 py-1.5 rounded-lg mb-6 w-max border border-amber-200">Oferta 2 Meses</div>
+                <div className="text-[10px] bg-amber-100 text-amber-800 font-black px-3 py-1.5 rounded-lg mb-6 w-max border border-amber-200">Oferta Imediata</div>
                 <ul className="space-y-4 mb-8 flex-1 text-slate-700 text-sm font-medium">
                   <li className="flex gap-2"><CheckCircle2 size={18} className="text-blue-600 shrink-0"/> Suporte VIP prioritário</li>
                   <li className="flex gap-2"><CheckCircle2 size={18} className="text-blue-600 shrink-0"/> Registos Ilimitados</li>
@@ -180,11 +180,11 @@ export default function Layout() {
               </div>
 
               {/* PLANO VITALÍCIO */}
-              <div className="bg-slate-900 p-6 rounded-3xl border border-slate-800 flex flex-col relative overflow-hidden shadow-2xl">
-                <div className="absolute top-0 right-0 w-32 h-32 bg-amber-400/10 rounded-bl-full"></div>
-                <h3 className="text-white font-bold text-xl mb-2 flex items-center gap-2 relative z-10"><Crown size={20} className="text-amber-400"/> Vitalício</h3>
+              <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-6 rounded-3xl border border-slate-700 flex flex-col relative overflow-hidden shadow-[0_10px_40px_rgba(0,0,0,0.3)] hover:shadow-[0_15px_50px_rgba(251,191,36,0.15)] transition-all duration-300">
+                <div className="absolute top-0 right-0 w-32 h-32 bg-amber-400/10 rounded-bl-full blur-xl"></div>
+                <h3 className="text-white font-bold text-xl mb-2 flex items-center gap-2 relative z-10"><Crown size={20} className="text-amber-400 drop-shadow-[0_0_10px_rgba(251,191,36,0.5)]"/> Vitalício</h3>
                 <div className="flex items-baseline gap-1 mb-8 relative z-10">
-                  <span className="text-4xl font-black text-white">699€</span>
+                  <span className="text-4xl font-black text-white">1490€</span>
                   <span className="text-slate-400 font-medium">/único</span>
                 </div>
                 <ul className="space-y-3 mb-8 flex-1 text-slate-300 text-sm relative z-10">

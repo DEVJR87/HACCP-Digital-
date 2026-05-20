@@ -186,19 +186,19 @@ export default function AdminDashboard() {
               <button onClick={() => addDaysToTrial(30)} disabled={actionLoading} className="bg-slate-800 hover:bg-blue-600/20 text-slate-300 hover:text-blue-400 p-4 rounded-xl transition-all border border-slate-700 hover:border-blue-500/50 flex flex-col items-center justify-center gap-1 text-center group disabled:opacity-50">
                 <CalendarPlus size={24} className="mb-1 transition-transform group-hover:scale-110" />
                 <span className="font-bold text-sm text-white">+1 Mês</span>
-                <span className="text-xs opacity-70">(19€)</span>
+                <span className="text-xs opacity-70">(29,90€)</span>
               </button>
               
               <button onClick={() => addDaysToTrial(90)} disabled={actionLoading} className="bg-slate-800 hover:bg-purple-600/20 text-slate-300 hover:text-purple-400 p-4 rounded-xl transition-all border border-slate-700 hover:border-purple-500/50 flex flex-col items-center justify-center gap-1 text-center group disabled:opacity-50">
                 <CalendarDays size={24} className="mb-1 transition-transform group-hover:scale-110" />
                 <span className="font-bold text-sm text-white">+3 Meses</span>
-                <span className="text-xs opacity-70">(57€)</span>
+                <span className="text-xs opacity-70">(79,90€)</span>
               </button>
 
               <button onClick={() => addDaysToTrial(365)} disabled={actionLoading} className="bg-slate-800 hover:bg-amber-500/20 text-slate-300 hover:text-amber-400 p-4 rounded-xl transition-all border border-slate-700 hover:border-amber-500/50 flex flex-col items-center justify-center gap-1 text-center group disabled:opacity-50 relative overflow-hidden">
                 <Crown size={24} className="mb-1 transition-transform group-hover:scale-110" />
                 <span className="font-bold text-sm text-white">+1 Ano</span>
-                <span className="text-xs opacity-70">(190€)</span>
+                <span className="text-xs opacity-70">(329,90€)</span>
               </button>
             </div>
 
@@ -226,7 +226,7 @@ export default function AdminDashboard() {
             <div className="flex flex-col sm:flex-row gap-3 border-t border-slate-800 pt-6">
               <button onClick={() => handleUpdateStatus(selectedCompany.id, 'active')} disabled={actionLoading} className="flex-1 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white py-3.5 rounded-xl font-bold flex flex-col justify-center items-center gap-0.5 transition-all disabled:opacity-50 shadow-[0_0_20px_rgba(16,185,129,0.3)] hover:shadow-[0_0_30px_rgba(16,185,129,0.5)] border border-emerald-400/50">
                 <span className="flex items-center gap-2 text-sm"><Star size={18} /> Dar Vitalício</span>
-                <span className="text-[10px] font-bold text-emerald-100 uppercase tracking-widest">(699€ Único)</span>
+                <span className="text-[10px] font-bold text-emerald-100 uppercase tracking-widest">(1490€ Único)</span>
               </button>
               <button onClick={() => handleUpdateStatus(selectedCompany.id, 'suspended')} disabled={actionLoading} className="flex-1 bg-red-950/50 hover:bg-red-900 text-red-400 hover:text-white py-3.5 rounded-xl font-bold flex flex-col justify-center items-center gap-0.5 transition-all border border-red-900/50 hover:border-red-500 disabled:opacity-50">
                 <span className="flex items-center gap-2 text-sm"><Ban size={18} /> Bloquear Conta</span>

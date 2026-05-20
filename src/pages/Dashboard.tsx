@@ -518,18 +518,21 @@ export default function Dashboard() {
       
       {/* O BANNER DE 7 DIAS GRÁTIS */}
       {trialDaysLeft !== null && trialDaysLeft <= 7 && companyId !== 'master_junior' && (
-        <div className="bg-gradient-to-r from-blue-600 to-indigo-700 rounded-xl shadow-lg p-5 mb-2 flex flex-col sm:flex-row items-center justify-between gap-4 border border-blue-500 animate-in fade-in slide-in-from-top-4">
-          <div className="flex items-center gap-3">
-            <div className="bg-white/20 p-2 rounded-lg text-white">
-              <Clock size={28} />
+        <div className="bg-gradient-to-r from-amber-500 to-orange-600 rounded-xl shadow-lg p-5 mb-2 flex flex-col sm:flex-row items-center justify-between gap-4 border border-orange-500 animate-in fade-in slide-in-from-top-4 relative overflow-hidden">
+          <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3"></div>
+          <div className="flex items-center gap-3 relative z-10">
+            <div className="bg-white/20 p-3 rounded-xl text-white shadow-inner">
+              <AlertTriangle size={28} className="animate-pulse" />
             </div>
             <div>
-              <h3 className="text-white font-bold text-lg">Período de Teste: Faltam {trialDaysLeft} dias</h3>
-              <p className="text-blue-100 text-sm">Explore o sistema à vontade. Evite multas da ASAE automatizando o HACCP.</p>
+              <h3 className="text-white font-black text-lg sm:text-xl drop-shadow-sm flex items-center gap-2">
+                Atenção: O seu período de teste termina em {trialDaysLeft} {trialDaysLeft === 1 ? 'dia' : 'dias'}
+              </h3>
+              <p className="text-orange-50 font-medium text-sm drop-shadow-sm mt-0.5">Garanta o acesso sem interrupções. Continue a proteger o seu negócio e a evitar multas.</p>
             </div>
           </div>
-          <button onClick={() => setShowUpgradeModal(true)} className="bg-white text-blue-700 hover:bg-blue-50 px-6 py-3 rounded-xl font-bold shadow-sm transition-colors whitespace-nowrap flex items-center gap-2">
-            Ver Planos <ArrowRight size={18} />
+          <button onClick={() => setShowUpgradeModal(true)} className="relative z-10 bg-white text-orange-600 hover:bg-orange-50 px-6 py-3 rounded-xl font-black shadow-xl hover:shadow-[0_0_20px_rgba(255,255,255,0.3)] transition-all whitespace-nowrap flex items-center gap-2 hover:-translate-y-0.5 border border-white/50">
+            Ver Planos Premium <ArrowRight size={18} className="stroke-[3]" />
           </button>
         </div>
       )}
@@ -537,7 +540,7 @@ export default function Dashboard() {
       {/* NOVO MODAL PREMIUM: JANELA DE PAGAMENTO E PLANOS */}
       {showUpgradeModal && (
         <div className="fixed inset-0 bg-slate-900/90 backdrop-blur-sm flex items-center justify-center z-[100] p-4 animate-in fade-in duration-300" onClick={() => setShowUpgradeModal(false)}>
-          <div className="bg-white rounded-[2.5rem] shadow-[0_0_80px_rgba(0,0,0,0.5)] max-w-6xl w-full max-h-[85vh] sm:max-h-[95vh] overflow-y-auto relative p-6 pb-12 sm:p-12 text-center border border-slate-100" onClick={e => e.stopPropagation()}>
+          <div className="bg-white rounded-[2.5rem] shadow-[0_0_80px_rgba(0,0,0,0.5)] max-w-6xl w-full max-h-[95vh] overflow-y-auto relative p-6 sm:p-12 text-center border border-slate-100" onClick={e => e.stopPropagation()}>
             <button onClick={() => setShowUpgradeModal(false)} className="absolute top-6 right-6 sm:top-10 sm:right-10 text-slate-400 hover:text-red-500 bg-slate-100 hover:bg-slate-200 p-3 rounded-full transition-all z-[110]">
               <X size={28} />
             </button>
@@ -550,10 +553,10 @@ export default function Dashboard() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-12 text-left">
               {/* PLANO MENSAL */}
-              <div className="bg-slate-50 p-6 rounded-3xl border border-slate-200 flex flex-col hover:border-blue-300 transition-all group">
+              <div className="bg-white p-6 rounded-3xl border border-slate-200 flex flex-col hover:border-slate-300 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 group shadow-sm">
                 <h3 className="text-slate-800 font-bold text-xl mb-2">Mensal</h3>
                 <div className="flex items-baseline gap-1 mb-8">
-                  <span className="text-4xl font-black text-slate-900">19€</span>
+                  <span className="text-4xl font-black text-slate-900">29,90€</span>
                   <span className="text-slate-500 font-medium">/mês</span>
                 </div>
                 <ul className="space-y-3 mb-8 flex-1 text-slate-600 text-sm">
@@ -563,10 +566,10 @@ export default function Dashboard() {
               </div>
 
               {/* PLANO TRIMESTRAL */}
-              <div className="bg-slate-50 p-6 rounded-3xl border border-slate-200 flex flex-col hover:border-blue-300 transition-all group">
+              <div className="bg-white p-6 rounded-3xl border border-slate-200 flex flex-col hover:border-slate-300 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 group shadow-sm">
                 <h3 className="text-slate-800 font-bold text-xl mb-2">Trimestral</h3>
                 <div className="flex items-baseline gap-1 mb-8">
-                  <span className="text-4xl font-black text-slate-900">57€</span>
+                  <span className="text-4xl font-black text-slate-900">79,90€</span>
                   <span className="text-slate-500 font-medium">/trim</span>
                 </div>
                 <ul className="space-y-3 mb-8 flex-1 text-slate-600 text-sm">
@@ -576,14 +579,14 @@ export default function Dashboard() {
               </div>
 
               {/* PLANO ANUAL */}
-              <div className="bg-white p-6 rounded-3xl border-2 border-blue-600 flex flex-col relative ring-8 ring-blue-600/5 shadow-2xl transform lg:scale-105">
-                <div className="absolute -top-4 left-1/2 -translate-x-1/2 bg-blue-600 text-white text-[10px] font-black px-4 py-1.5 rounded-full uppercase tracking-widest">Mais Escolhido</div>
+              <div className="bg-gradient-to-b from-blue-50 to-white p-6 rounded-3xl border-2 border-blue-600 flex flex-col relative ring-8 ring-blue-600/10 shadow-2xl transform lg:scale-105 z-10">
+                <div className="absolute -top-4 left-1/2 -translate-x-1/2 bg-blue-600 text-white text-[10px] font-black px-4 py-1.5 rounded-full uppercase tracking-widest shadow-md">Mais Escolhido</div>
                 <h3 className="text-slate-900 font-bold text-xl mb-2 mt-2">Anual</h3>
                 <div className="flex items-baseline gap-1 mb-2">
-                  <span className="text-5xl font-black text-blue-600">190€</span>
+                  <span className="text-5xl font-black text-blue-600">329,90€</span>
                   <span className="text-slate-500 font-medium">/ano</span>
                 </div>
-                <div className="text-[10px] bg-amber-100 text-amber-800 font-black px-3 py-1.5 rounded-lg mb-6 w-max border border-amber-200">Oferta 2 Meses</div>
+                <div className="text-[10px] bg-amber-100 text-amber-800 font-black px-3 py-1.5 rounded-lg mb-6 w-max border border-amber-200">Oferta Imediata</div>
                 <ul className="space-y-4 mb-8 flex-1 text-slate-700 text-sm font-medium">
                   <li className="flex gap-2"><CheckCircle2 size={18} className="text-blue-600 shrink-0"/> Suporte VIP prioritário</li>
                   <li className="flex gap-2"><CheckCircle2 size={18} className="text-blue-600 shrink-0"/> Registos Ilimitados</li>
@@ -592,11 +595,11 @@ export default function Dashboard() {
               </div>
 
               {/* PLANO VITALÍCIO */}
-              <div className="bg-slate-900 p-6 rounded-3xl border border-slate-800 flex flex-col relative overflow-hidden shadow-2xl">
-                <div className="absolute top-0 right-0 w-32 h-32 bg-amber-400/10 rounded-bl-full"></div>
-                <h3 className="text-white font-bold text-xl mb-2 flex items-center gap-2 relative z-10"><Crown size={20} className="text-amber-400"/> Vitalício</h3>
+              <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-6 rounded-3xl border border-slate-700 flex flex-col relative overflow-hidden shadow-[0_10px_40px_rgba(0,0,0,0.3)] hover:shadow-[0_15px_50px_rgba(251,191,36,0.15)] transition-all duration-300">
+                <div className="absolute top-0 right-0 w-32 h-32 bg-amber-400/10 rounded-bl-full blur-xl"></div>
+                <h3 className="text-white font-bold text-xl mb-2 flex items-center gap-2 relative z-10"><Crown size={20} className="text-amber-400 drop-shadow-[0_0_10px_rgba(251,191,36,0.5)]"/> Vitalício</h3>
                 <div className="flex items-baseline gap-1 mb-8 relative z-10">
-                  <span className="text-4xl font-black text-white">699€</span>
+                  <span className="text-4xl font-black text-white">1490€</span>
                   <span className="text-slate-400 font-medium">/único</span>
                 </div>
                 <ul className="space-y-3 mb-8 flex-1 text-slate-300 text-sm relative z-10">
@@ -622,11 +625,11 @@ export default function Dashboard() {
               </ol>
             </div>
 
-            <div className="flex flex-col items-center gap-6 mt-8 pb-10 sm:pb-0">
+            <div className="flex flex-col items-center gap-6 mt-8">
               <button onClick={() => setShowUpgradeModal(false)} className="flex items-center gap-2 text-slate-500 hover:text-slate-900 font-bold transition-colors text-lg bg-slate-100 px-8 py-4 rounded-2xl hover:bg-slate-200">
                 <ChevronLeft size={24} /> Voltar ao Dashboard
               </button>
-              <p className="text-xs font-bold text-slate-400 tracking-widest uppercase text-center px-4">Sistema desenvolvido por JuniorDev - Todos os direitos reservados.</p>
+              <p className="text-xs font-bold text-slate-400 tracking-widest uppercase">Sistema desenvolvido por JuniorDev - Todos os direitos reservados.</p>
             </div>
           </div>
         </div>
