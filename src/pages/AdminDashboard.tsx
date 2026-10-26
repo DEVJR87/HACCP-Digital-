@@ -2,16 +2,17 @@ import { useState, useEffect } from 'react';
 import { collection, getDocs, doc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
-import { Shield, Crown, Ban, Clock, Search, X, Loader2, AlertTriangle, Building, Mail, Calendar, Star, Users, CalendarPlus, MoreVertical, CalendarDays, Save, CalendarClock, Trash2, Activity } from 'lucide-react';
+import { Shield, Crown, Ban, Clock, Search, X, Loader2, AlertTriangle, Building, Mail, Calendar, Star, Users, CalendarPlus, MoreVertical, CalendarDays, Save, CalendarClock, Trash2 } from 'lucide-react';
 
 interface CompanyData {
   id: string;
   companyName?: string;
   email?: string;
   status: 'trial' | 'active' | 'suspended';
+  plan?: 'trial' | 'mensal' | 'trimestral' | 'anual' | 'vitalicio';
   trialEndsAt?: string;
   createdAt?: string;
-  lastActiveAt?: string; // NOVO: Campo para saber a última vez que esteve online
+  lastActiveAt?: string;
 }
 
 export default function AdminDashboard() {
@@ -21,6 +22,8 @@ export default function AdminDashboard() {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCompany, setSelectedCompany] = useState<CompanyData | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const [confirmDeleteClient, setConfirmDeleteClient] = useState(false);
+  const [modalError, setModalError] = useState('');
   
   // Estado para a Data Personalizada
   const [customDate, setCustomDate] = useState('');
@@ -59,40 +62,48 @@ export default function AdminDashboard() {
     );
   }
 
-  const handleUpdateStatus = async (id: string, newStatus: 'trial' | 'active' | 'suspended', newDate?: string) => {
+  const handleUpdateStatus = async (
+    id: string,
+    newStatus: 'trial' | 'active' | 'suspended',
+    newDate?: string,
+    newPlan?: CompanyData['plan']
+  ) => {
     setActionLoading(true);
+    setModalError('');
     try {
       const payload: any = { status: newStatus };
       if (newDate) payload.trialEndsAt = newDate;
+      if (newPlan) payload.plan = newPlan;
       
       await updateDoc(doc(db, 'companies', id), payload);
       
       setCompanies(prev => prev.map(c => c.id === id ? { ...c, ...payload } : c));
       setSelectedCompany(null);
+      setConfirmDeleteClient(false);
     } catch (err) {
-      alert("Erro ao atualizar o cliente na base de dados.");
+      setModalError("Erro ao atualizar o cliente na base de dados.");
     } finally {
       setActionLoading(false);
     }
   };
 
   const handleDeleteCompany = async (id: string) => {
-    if (!window.confirm("Tem a certeza absoluta que deseja apagar este cliente? Esta ação apagará o perfil da base de dados e ele desaparecerá deste painel.")) return;
-    
     setActionLoading(true);
+    setModalError('');
     try {
       await deleteDoc(doc(db, 'companies', id));
       setCompanies(prev => prev.filter(c => c.id !== id));
       setSelectedCompany(null);
+      setConfirmDeleteClient(false);
     } catch (err) {
-      alert("Erro ao apagar o cliente da base de dados.");
+      setModalError("Erro ao apagar o cliente da base de dados.");
       console.error(err);
     } finally {
       setActionLoading(false);
     }
   };
 
-  const addDaysToTrial = (days: number) => {
+  const addDaysToSubscription = (days: number, planType: 'mensal' | 'trimestral' | 'anual') => {
     if (!selectedCompany) return;
     
     let baseDate = new Date();
@@ -104,20 +115,26 @@ export default function AdminDashboard() {
     }
     
     baseDate.setDate(baseDate.getDate() + days);
-    handleUpdateStatus(selectedCompany.id, 'trial', baseDate.toISOString());
+    handleUpdateStatus(selectedCompany.id, 'trial', baseDate.toISOString(), planType);
   };
 
   // Função para gravar a Data Personalizada (escolhida no calendário)
   const handleCustomDateSubmit = () => {
     if (!selectedCompany || !customDate) return;
     const fullDate = new Date(customDate);
-    fullDate.setHours(23, 59, 59, 999); // Dá-lhe até ao último minuto do dia escolhido
-    handleUpdateStatus(selectedCompany.id, 'trial', fullDate.toISOString());
+    fullDate.setHours(23, 59, 59, 999);
+    const diffDays = Math.ceil((fullDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+    const inferredPlan = selectedCompany.plan && selectedCompany.plan !== 'trial'
+      ? selectedCompany.plan
+      : (diffDays > 7 ? 'mensal' : 'trial');
+    handleUpdateStatus(selectedCompany.id, 'trial', fullDate.toISOString(), inferredPlan);
   };
 
   // Abre o modal e coloca a data do cliente no campo do calendário
   const openCompanyModal = (client: CompanyData) => {
     setSelectedCompany(client);
+    setConfirmDeleteClient(false);
+    setModalError('');
     if (client.trialEndsAt) {
       setCustomDate(client.trialEndsAt.split('T')[0]);
     } else {
@@ -125,7 +142,6 @@ export default function AdminDashboard() {
     }
   };
 
-  // NOVO: Função para calcular o status "Online / Offline"
   const getOnlineStatus = (lastActiveAt?: string) => {
     if (!lastActiveAt) return { online: false, text: 'Offline' };
     
@@ -136,6 +152,14 @@ export default function AdminDashboard() {
     if (diffMins < 60) return { online: false, text: `Há ${diffMins} min` };
     if (diffMins < 1440) return { online: false, text: `Há ${Math.floor(diffMins / 60)}h` };
     return { online: false, text: `Há ${Math.floor(diffMins / 1440)} dias` };
+  };
+
+  const getPlanLabel = (client: CompanyData) => {
+    if (client.status === 'active' || client.plan === 'vitalicio') return 'VITALÍCIO';
+    if (client.plan === 'anual') return 'PLANO ANUAL';
+    if (client.plan === 'trimestral') return 'PLANO TRIMESTRAL';
+    if (client.plan === 'mensal') return 'PLANO MENSAL';
+    return 'TESTE GRÁTIS';
   };
 
   const filteredCompanies = companies.filter(c => 
@@ -165,11 +189,17 @@ export default function AdminDashboard() {
               </div>
             </div>
 
+            {modalError && (
+              <div className="mb-4 p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-400 text-xs font-bold text-center">
+                {modalError}
+              </div>
+            )}
+
             <div className="mb-6 bg-slate-950/50 p-5 rounded-2xl border border-slate-800/50 shadow-inner">
               <h3 className="text-xs font-black text-slate-500 uppercase tracking-widest mb-3">Estado Atual da Conta</h3>
               <div className="flex items-center gap-3 flex-wrap">
                 {selectedCompany.status === 'active' && <span className="bg-emerald-500/20 text-emerald-400 px-4 py-2 rounded-xl font-bold flex items-center gap-2 border border-emerald-500/30 shadow-[0_0_10px_rgba(16,185,129,0.2)]"><Star size={18}/> Premium Vitalício</span>}
-                {selectedCompany.status === 'trial' && <span className="bg-blue-500/20 text-blue-400 px-4 py-2 rounded-xl font-bold flex items-center gap-2 border border-blue-500/30 shadow-[0_0_10px_rgba(59,130,246,0.2)]"><Clock size={18}/> Em Prazo / Teste</span>}
+                {selectedCompany.status === 'trial' && <span className="bg-blue-500/20 text-blue-400 px-4 py-2 rounded-xl font-bold flex items-center gap-2 border border-blue-500/30 shadow-[0_0_10px_rgba(59,130,246,0.2)]"><Clock size={18}/> {getPlanLabel(selectedCompany)}</span>}
                 {selectedCompany.status === 'suspended' && <span className="bg-red-500/20 text-red-400 px-4 py-2 rounded-xl font-bold flex items-center gap-2 border border-red-500/30 shadow-[0_0_10px_rgba(239,68,68,0.2)]"><Ban size={18}/> Bloqueado</span>}
                 
                 {selectedCompany.status === 'trial' && selectedCompany.trialEndsAt && (
@@ -181,21 +211,21 @@ export default function AdminDashboard() {
               </div>
             </div>
 
-            <h3 className="text-xs font-black text-slate-500 uppercase tracking-widest mb-4">Adicionar Meses Completos</h3>
+            <h3 className="text-xs font-black text-slate-500 uppercase tracking-widest mb-4">Ativar / Adicionar Planos</h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
-              <button onClick={() => addDaysToTrial(30)} disabled={actionLoading} className="bg-slate-800 hover:bg-blue-600/20 text-slate-300 hover:text-blue-400 p-4 rounded-xl transition-all border border-slate-700 hover:border-blue-500/50 flex flex-col items-center justify-center gap-1 text-center group disabled:opacity-50">
+              <button onClick={() => addDaysToSubscription(30, 'mensal')} disabled={actionLoading} className="bg-slate-800 hover:bg-blue-600/20 text-slate-300 hover:text-blue-400 p-4 rounded-xl transition-all border border-slate-700 hover:border-blue-500/50 flex flex-col items-center justify-center gap-1 text-center group disabled:opacity-50">
                 <CalendarPlus size={24} className="mb-1 transition-transform group-hover:scale-110" />
                 <span className="font-bold text-sm text-white">+1 Mês</span>
                 <span className="text-xs opacity-70">(29,90€)</span>
               </button>
               
-              <button onClick={() => addDaysToTrial(90)} disabled={actionLoading} className="bg-slate-800 hover:bg-purple-600/20 text-slate-300 hover:text-purple-400 p-4 rounded-xl transition-all border border-slate-700 hover:border-purple-500/50 flex flex-col items-center justify-center gap-1 text-center group disabled:opacity-50">
+              <button onClick={() => addDaysToSubscription(90, 'trimestral')} disabled={actionLoading} className="bg-slate-800 hover:bg-purple-600/20 text-slate-300 hover:text-purple-400 p-4 rounded-xl transition-all border border-slate-700 hover:border-purple-500/50 flex flex-col items-center justify-center gap-1 text-center group disabled:opacity-50">
                 <CalendarDays size={24} className="mb-1 transition-transform group-hover:scale-110" />
                 <span className="font-bold text-sm text-white">+3 Meses</span>
                 <span className="text-xs opacity-70">(79,90€)</span>
               </button>
 
-              <button onClick={() => addDaysToTrial(365)} disabled={actionLoading} className="bg-slate-800 hover:bg-amber-500/20 text-slate-300 hover:text-amber-400 p-4 rounded-xl transition-all border border-slate-700 hover:border-amber-500/50 flex flex-col items-center justify-center gap-1 text-center group disabled:opacity-50 relative overflow-hidden">
+              <button onClick={() => addDaysToSubscription(365, 'anual')} disabled={actionLoading} className="bg-slate-800 hover:bg-amber-500/20 text-slate-300 hover:text-amber-400 p-4 rounded-xl transition-all border border-slate-700 hover:border-amber-500/50 flex flex-col items-center justify-center gap-1 text-center group disabled:opacity-50 relative overflow-hidden">
                 <Crown size={24} className="mb-1 transition-transform group-hover:scale-110" />
                 <span className="font-bold text-sm text-white">+1 Ano</span>
                 <span className="text-xs opacity-70">(329,90€)</span>
@@ -224,7 +254,7 @@ export default function AdminDashboard() {
             </div>
 
             <div className="flex flex-col sm:flex-row gap-3 border-t border-slate-800 pt-6">
-              <button onClick={() => handleUpdateStatus(selectedCompany.id, 'active')} disabled={actionLoading} className="flex-1 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white py-3.5 rounded-xl font-bold flex flex-col justify-center items-center gap-0.5 transition-all disabled:opacity-50 shadow-[0_0_20px_rgba(16,185,129,0.3)] hover:shadow-[0_0_30px_rgba(16,185,129,0.5)] border border-emerald-400/50">
+              <button onClick={() => handleUpdateStatus(selectedCompany.id, 'active', undefined, 'vitalicio')} disabled={actionLoading} className="flex-1 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white py-3.5 rounded-xl font-bold flex flex-col justify-center items-center gap-0.5 transition-all disabled:opacity-50 shadow-[0_0_20px_rgba(16,185,129,0.3)] hover:shadow-[0_0_30px_rgba(16,185,129,0.5)] border border-emerald-400/50">
                 <span className="flex items-center gap-2 text-sm"><Star size={18} /> Dar Vitalício</span>
                 <span className="text-[10px] font-bold text-emerald-100 uppercase tracking-widest">(1490€ Único)</span>
               </button>
@@ -235,13 +265,23 @@ export default function AdminDashboard() {
             </div>
             
             <div className="mt-4 pt-4 border-t border-slate-800/50 flex justify-center">
-              <button 
-                onClick={() => handleDeleteCompany(selectedCompany.id)} 
-                disabled={actionLoading} 
-                className="text-slate-500 hover:text-red-500 flex items-center gap-2 text-xs font-bold uppercase tracking-widest transition-colors"
-              >
-                <Trash2 size={14} /> Apagar Cliente do Painel
-              </button>
+              {!confirmDeleteClient ? (
+                <button 
+                  onClick={() => setConfirmDeleteClient(true)} 
+                  disabled={actionLoading} 
+                  className="text-slate-500 hover:text-red-500 flex items-center gap-2 text-xs font-bold uppercase tracking-widest transition-colors"
+                >
+                  <Trash2 size={14} /> Apagar Cliente do Painel
+                </button>
+              ) : (
+                <div className="flex items-center gap-3 bg-red-950/60 border border-red-800/80 px-4 py-2.5 rounded-xl w-full justify-between">
+                  <span className="text-xs font-bold text-red-300">Confirmar eliminação do cliente?</span>
+                  <div className="flex gap-2">
+                    <button onClick={() => setConfirmDeleteClient(false)} className="px-3 py-1 bg-slate-800 text-slate-300 rounded-lg text-xs font-bold hover:bg-slate-700">Não</button>
+                    <button onClick={() => handleDeleteCompany(selectedCompany.id)} disabled={actionLoading} className="px-3 py-1 bg-red-600 text-white rounded-lg text-xs font-bold hover:bg-red-500">Sim, Apagar</button>
+                  </div>
+                </div>
+              )}
             </div>
             {actionLoading && <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center rounded-3xl z-10"><Loader2 className="animate-spin text-amber-400 drop-shadow-[0_0_10px_rgba(251,191,36,0.5)]" size={48}/></div>}
           </div>
@@ -329,9 +369,9 @@ export default function AdminDashboard() {
                         </td>
                         <td className="p-6 text-slate-300 font-medium">{client.email}</td>
                         <td className="p-6">
-                          {client.status === 'active' && <span className="bg-emerald-500/10 text-emerald-400 px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-500/20 flex items-center gap-1.5 w-max shadow-sm"><Star size={14}/> PREMIUM</span>}
-                          {client.status === 'trial' && !isExpired && <span className="bg-blue-500/10 text-blue-400 px-3 py-1.5 rounded-lg text-xs font-bold border border-blue-500/20 flex items-center gap-1.5 w-max shadow-sm"><Clock size={14}/> ATIVO (PRAZO)</span>}
-                          {client.status === 'trial' && isExpired && <span className="bg-orange-500/10 text-orange-400 px-3 py-1.5 rounded-lg text-xs font-bold border border-orange-500/20 flex items-center gap-1.5 w-max shadow-sm"><AlertTriangle size={14}/> EM ATRASO</span>}
+                          {client.status === 'active' && <span className="bg-emerald-500/10 text-emerald-400 px-3 py-1.5 rounded-lg text-xs font-bold border border-emerald-500/20 flex items-center gap-1.5 w-max shadow-sm"><Star size={14}/> VITALÍCIO</span>}
+                          {client.status === 'trial' && !isExpired && <span className="bg-blue-500/10 text-blue-400 px-3 py-1.5 rounded-lg text-xs font-bold border border-blue-500/20 flex items-center gap-1.5 w-max shadow-sm"><Clock size={14}/> {getPlanLabel(client)}</span>}
+                          {client.status === 'trial' && isExpired && <span className="bg-orange-500/10 text-orange-400 px-3 py-1.5 rounded-lg text-xs font-bold border border-orange-500/20 flex items-center gap-1.5 w-max shadow-sm"><AlertTriangle size={14}/> EM ATRASO ({getPlanLabel(client)})</span>}
                           {client.status === 'suspended' && <span className="bg-red-500/10 text-red-400 px-3 py-1.5 rounded-lg text-xs font-bold border border-red-500/20 flex items-center gap-1.5 w-max shadow-sm"><Ban size={14}/> BLOQUEADO</span>}
                         </td>
                         <td className="p-6 text-slate-400 font-mono text-sm">

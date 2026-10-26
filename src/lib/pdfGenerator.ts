@@ -64,13 +64,16 @@ export const generateHACCPReportCombined = async (month: Date, temperatureLogs: 
     currentY += 5;
 
     const tableColumn = ["Data/Hora", "Temp. (ºC)", "Estado", "Ação Corretiva", "Funcionário"];
-    const tableRows = logs.map(log => [
-      format(new Date(log.date), 'dd/MM/yyyy HH:mm'),
-      `${log.temperature} ºC`,
-      log.status === 'ok' ? 'Conforme' : 'Não Conforme',
-      log.correctiveAction || '-',
-      log.staffName || 'Não registado'
-    ]);
+    const tableRows = logs.map(log => {
+      const isClosed = log.isClosedDay || (typeof log.correctiveAction === 'string' && log.correctiveAction.startsWith('ENCERRADO'));
+      return [
+        format(new Date(log.date), 'dd/MM/yyyy HH:mm'),
+        isClosed ? '--- (Encerrado)' : `${log.temperature} ºC`,
+        isClosed ? 'Encerrado' : (log.status === 'ok' ? 'Conforme' : 'Não Conforme'),
+        log.correctiveAction || '-',
+        log.staffName || 'Não registado'
+      ];
+    });
 
     autoTable(doc, {
       startY: currentY,
@@ -123,13 +126,16 @@ export const generateHACCPReportSingleEquipment = async (month: Date, temperatur
   doc.text(`Equipamento: ${equipmentName}`, 14, 45);
 
   const tableColumn = ["Data/Hora", "Temp. (ºC)", "Estado", "Ação Corretiva", "Funcionário"];
-  const tableRows = logs.map(log => [
-    format(new Date(log.date), 'dd/MM/yyyy HH:mm'),
-    `${log.temperature} ºC`,
-    log.status === 'ok' ? 'Conforme' : 'Não Conforme',
-    log.correctiveAction || '-',
-    log.staffName || 'Não registado'
-  ]);
+  const tableRows = logs.map(log => {
+    const isClosed = log.isClosedDay || (typeof log.correctiveAction === 'string' && log.correctiveAction.startsWith('ENCERRADO'));
+    return [
+      format(new Date(log.date), 'dd/MM/yyyy HH:mm'),
+      isClosed ? '--- (Encerrado)' : `${log.temperature} ºC`,
+      isClosed ? 'Encerrado' : (log.status === 'ok' ? 'Conforme' : 'Não Conforme'),
+      log.correctiveAction || '-',
+      log.staffName || 'Não registado'
+    ];
+  });
 
   autoTable(doc, {
     startY: 50,
@@ -420,4 +426,73 @@ export const generateAllergensReport = async (allergenItems: any[]) => {
   doc.text('Aviso aos consumidores: Se for alérgico ou intolerante a alguma substância, informe os nossos colaboradores antes de efetuar o pedido.', 14, legY + 45);
 
   doc.save(`Ficha_Alergenios_${companyName.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`);
+};
+
+// ------------------------------------------------------------------
+// OPÇÃO 7: PDF DO COFRE DE AUDITORIA (ASAE)
+// ------------------------------------------------------------------
+export const generateAuditReportPDF = async (auditLogs: any[], companyId?: string | null) => {
+  const { default: jsPDF } = await import('jspdf');
+  const { default: autoTable } = await import('jspdf-autotable');
+
+  let companyName = "Restaurante O Júnior";
+  if (companyId && companyId !== 'master_junior') {
+    try {
+      const companyDoc = await getDoc(doc(db, 'companies', companyId));
+      if (companyDoc.exists() && companyDoc.data().companyName) {
+        companyName = companyDoc.data().companyName;
+      }
+    } catch (e) {
+      console.error("Erro ao procurar nome da empresa para auditoria:", e);
+    }
+  } else if (auditLogs.length > 0) {
+    companyName = await getCompanyName(auditLogs);
+  }
+
+  const docPdf = new jsPDF('landscape');
+
+  docPdf.setFontSize(18);
+  docPdf.setFont("helvetica", "bold");
+  docPdf.text('Relatório Oficial de Auditoria e Rastreabilidade (ASAE)', 14, 22);
+
+  docPdf.setFontSize(10);
+  docPdf.setFont("helvetica", "normal");
+  docPdf.text(`Estabelecimento: ${companyName}`, 14, 30);
+  docPdf.text(`Data de Emissão: ${format(new Date(), 'dd/MM/yyyy HH:mm')}`, 14, 36);
+  docPdf.text('Conformidade Legal: Art. 5º do Reg. (CE) 852/2004 e Reg. (CE) 178/2002 (Registo Imutável de Alterações)', 14, 42);
+
+  const tableColumn = ["Data / Hora", "Módulo", "Ação", "Responsável", "Detalhes e Justificação"];
+  const tableRows = auditLogs.map(log => [
+    log.timestamp ? format(new Date(log.timestamp), 'dd/MM/yyyy HH:mm') : '-',
+    log.module || '-',
+    log.action || '-',
+    log.userEmail || '-',
+    log.details || '-'
+  ]);
+
+  autoTable(docPdf, {
+    startY: 48,
+    head: [tableColumn],
+    body: tableRows,
+    theme: 'grid',
+    headStyles: { fillColor: [220, 38, 38] },
+    styles: { fontSize: 8.5, cellPadding: 3 },
+    alternateRowStyles: { fillColor: [254, 242, 242] }
+  });
+
+  const finalY = (docPdf as any).lastAutoTable.finalY + 15;
+  if (finalY > 180) {
+    docPdf.addPage();
+    docPdf.setFont("helvetica", "normal");
+    docPdf.setFontSize(11);
+    docPdf.text('Verificado por (Gerente / Responsável HACCP): ___________________________', 14, 30);
+    docPdf.text(`Data: ${format(new Date(), 'dd/MM/yyyy')}`, 14, 38);
+  } else {
+    docPdf.setFont("helvetica", "normal");
+    docPdf.setFontSize(11);
+    docPdf.text('Verificado por (Gerente / Responsável HACCP): ___________________________', 14, finalY);
+    docPdf.text(`Data: ${format(new Date(), 'dd/MM/yyyy')}`, 14, finalY + 8);
+  }
+
+  docPdf.save(`Auditoria_ASAE_${format(new Date(), 'dd_MM_yyyy')}.pdf`);
 };

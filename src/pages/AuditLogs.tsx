@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { ShieldAlert, Lock, Unlock, FileText, Search, Loader2, CalendarDays, UserCircle, AlertTriangle, ShieldCheck } from 'lucide-react';
 import { collection, query, where, orderBy, limit, getDocs } from 'firebase/firestore';
 import { EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 import { db, auth } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
+import { generateAuditReportPDF } from '../lib/pdfGenerator';
 
 interface AuditLog {
   id: string;
@@ -26,6 +27,8 @@ export default function AuditLogs() {
   
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [isLoadingLogs, setIsLoadingLogs] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [isExporting, setIsExporting] = useState(false);
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -142,6 +145,29 @@ export default function AuditLogs() {
     );
   }
 
+  const filteredLogs = logs.filter(log => {
+    if (!searchTerm.trim()) return true;
+    const term = searchTerm.toLowerCase();
+    return (
+      (log.module?.toLowerCase() || '').includes(term) ||
+      (log.action?.toLowerCase() || '').includes(term) ||
+      (log.userEmail?.toLowerCase() || '').includes(term) ||
+      (log.details?.toLowerCase() || '').includes(term)
+    );
+  });
+
+  const handleExportAuditPDF = async () => {
+    if (filteredLogs.length === 0) return;
+    setIsExporting(true);
+    try {
+      await generateAuditReportPDF(filteredLogs, companyId);
+    } catch (e) {
+      console.error("Erro ao exportar PDF de auditoria:", e);
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   return (
     <div className="max-w-6xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-6 mb-8">
@@ -153,10 +179,11 @@ export default function AuditLogs() {
           <p className="text-slate-500 mt-2 text-lg font-medium">Registo inalterável de edições e eliminações.</p>
         </div>
         <button 
-          onClick={() => window.print()}
-          className="px-6 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-red-600/20 flex items-center gap-2"
+          onClick={handleExportAuditPDF}
+          disabled={isExporting || filteredLogs.length === 0}
+          className="px-6 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold transition-all shadow-lg shadow-red-600/20 flex items-center gap-2 disabled:opacity-50"
         >
-          <FileText size={20} />
+          {isExporting ? <Loader2 size={20} className="animate-spin" /> : <FileText size={20} />}
           Exportar PDF (ASAE)
         </button>
       </div>
@@ -167,12 +194,14 @@ export default function AuditLogs() {
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={20} />
             <input 
               type="text" 
-              placeholder="Pesquisar no histórico..." 
-              className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-red-500 transition-all text-sm font-medium"
+              placeholder="Pesquisar por módulo, funcionário ou motivo..." 
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-red-500 transition-all text-sm font-medium outline-none"
             />
           </div>
           <div className="flex items-center gap-2 text-sm font-bold text-slate-500">
-            <Lock size={16} className="text-emerald-500" /> Cofre Desbloqueado
+            <Lock size={16} className="text-emerald-500" /> Cofre Desbloqueado ({filteredLogs.length})
           </div>
         </div>
 
@@ -194,7 +223,7 @@ export default function AuditLogs() {
                     <Loader2 className="animate-spin mx-auto" size={24} />
                   </td>
                 </tr>
-              ) : logs.length === 0 ? (
+              ) : filteredLogs.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="p-12 text-center">
                     <ShieldAlert className="mx-auto text-slate-300 mb-4" size={48} />
@@ -203,7 +232,7 @@ export default function AuditLogs() {
                   </td>
                 </tr>
               ) : (
-                logs.map((log) => (
+                filteredLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-slate-50/50 transition-colors">
                     <td className="p-5">
                       <div className="flex items-center gap-2 text-sm font-bold text-slate-700">

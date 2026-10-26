@@ -77,8 +77,15 @@ export default function CleaningForm() {
     if (!companyId) return;
     try {
       const todayStr = new Date().toLocaleDateString('pt-PT');
+      const fetchStart = new Date();
+      fetchStart.setDate(fetchStart.getDate() - 2);
+      const fetchStartIso = fetchStart.toISOString();
       
-      const q = query(collection(db, 'cleaning_logs'), where('companyId', '==', companyId));
+      const q = query(
+        collection(db, 'cleaning_logs'),
+        where('companyId', '==', companyId),
+        where('date', '>=', fetchStartIso)
+      );
       const snap = await getDocs(q);
       
       const logsByArea: Record<string, any[]> = {};

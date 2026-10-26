@@ -90,7 +90,15 @@ export default function OilsForm() {
       today.setHours(0, 0, 0, 0);
       const todayIso = today.toISOString();
 
-      const q = query(collection(db, 'oil_logs'), where('companyId', '==', companyId));
+      const fetchStart = new Date();
+      fetchStart.setDate(fetchStart.getDate() - 2);
+      const fetchStartIso = fetchStart.toISOString();
+
+      const q = query(
+        collection(db, 'oil_logs'),
+        where('companyId', '==', companyId),
+        where('date', '>=', fetchStartIso)
+      );
       const snap = await getDocs(q);
       
       const logs: Record<string, any> = {};

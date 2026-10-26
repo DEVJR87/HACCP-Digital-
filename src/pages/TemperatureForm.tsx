@@ -34,7 +34,16 @@ interface TemperatureLog {
   staffName: string;
   status: string;
   correctiveAction?: string;
+  isClosedDay?: boolean;
 }
+
+const CORRECTIVE_ACTION_OPTIONS = [
+  'Avisar Gerência / Verificar Frio',
+  'Porta aberta / Reposição de stock (Aguardar estabilização)',
+  'Equipamento em ciclo de descongelação (Defrost)',
+  'Regulação do termóstato',
+  'Transferência de alimentos / Chamar Técnico'
+];
 
 const getCurrentMonthYYYYMM = () => {
   const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -51,6 +60,7 @@ export default function TemperatureForm() {
   const [equipments, setEquipments] = useState<Equipment[]>([]);
   const [staffList, setStaffList] = useState<Staff[]>([]);
   const [temperatures, setTemperatures] = useState<Record<string, string>>({});
+  const [correctiveActions, setCorrectiveActions] = useState<Record<string, string>>({});
   
   const [datetime, setDatetime] = useState(getCurrentDateTimeLocal());
   const [staffId, setStaffId] = useState('');
@@ -77,12 +87,14 @@ export default function TemperatureForm() {
   const [newEqType, setNewEqType] = useState('refrigeracao');
   const [isManagingEq, setIsManagingEq] = useState(false);
   const [eqError, setEqError] = useState('');
+  const [eqIdToDelete, setEqIdToDelete] = useState<string | null>(null);
 
   // ESTADOS DO HISTÓRICO E EDIÇÃO/ELIMINAÇÃO COM SEGURANÇA
   const [recentLogs, setRecentLogs] = useState<TemperatureLog[]>([]);
   
   const [editingLog, setEditingLog] = useState<TemperatureLog | null>(null);
   const [editTempValue, setEditTempValue] = useState('');
+  const [editCorrectiveAction, setEditCorrectiveAction] = useState(CORRECTIVE_ACTION_OPTIONS[0]);
   const [editReason, setEditReason] = useState('');
   const [editStaffId, setEditStaffId] = useState('');
   const [editPin, setEditPin] = useState('');
@@ -186,20 +198,38 @@ export default function TemperatureForm() {
     setTemperatures(prev => ({ ...prev, [id]: value }));
   };
 
-  // --- LÓGICA TURBO PARA GRELHA PRINCIPAL ---
-  const startChanging = (id: string, action: 'inc' | 'dec') => {
-    // Ação imediata no primeiro clique
+  // --- LÓGICA TURBO INTELIGENTE PARA GRELHA PRINCIPAL ---
+  const getDefaultStartTemp = (type?: string) => {
+    if (type === 'congelacao') return -18.0;
+    if (type === 'quente') return 65.0;
+    return 3.0;
+  };
+
+  const isValueCritical = (type: string, rawVal?: string) => {
+    if (!rawVal || rawVal.trim() === '') return false;
+    const num = parseFloat(rawVal.replace(',', '.'));
+    if (isNaN(num)) return false;
+    if (type === 'congelacao') return num > -15;
+    if (type === 'quente') return num < 60;
+    return num > 8;
+  };
+
+  const startChanging = (id: string, action: 'inc' | 'dec', eqType?: string) => {
     setTemperatures(prev => {
-      const currentVal = parseFloat(prev[id] || '0');
+      const raw = prev[id];
+      if (!raw || raw.trim() === '' || isNaN(parseFloat(raw))) {
+        return { ...prev, [id]: getDefaultStartTemp(eqType).toFixed(1) };
+      }
+      const currentVal = parseFloat(raw);
       const newVal = action === 'inc' ? currentVal + 0.1 : currentVal - 0.1;
       return { ...prev, [id]: newVal.toFixed(1) };
     });
 
-    // Se mantiver premido por meio segundo, entra em modo turbo (muda a cada 100ms)
     timeoutRef.current = setTimeout(() => {
       intervalRef.current = setInterval(() => {
         setTemperatures(prev => {
-          const currentVal = parseFloat(prev[id] || '0');
+          const raw = prev[id];
+          const currentVal = (!raw || isNaN(parseFloat(raw))) ? getDefaultStartTemp(eqType) : parseFloat(raw);
           const newVal = action === 'inc' ? currentVal + 0.1 : currentVal - 0.1;
           return { ...prev, [id]: newVal.toFixed(1) };
         });
@@ -253,8 +283,11 @@ export default function TemperatureForm() {
   };
 
   const handleDeleteEquipment = async (id: string) => {
-    if (window.confirm('Tem a certeza que quer apagar este equipamento?')) {
-      try { await deleteDoc(doc(db, 'equipments', id)); } catch (err) { console.error('Erro ao apagar:', err); }
+    try {
+      await deleteDoc(doc(db, 'equipments', id));
+      setEqIdToDelete(null);
+    } catch (err) {
+      console.error('Erro ao apagar:', err);
     }
   };
 
@@ -316,12 +349,14 @@ export default function TemperatureForm() {
         else if (eq.type === 'refrigeracao' && temp > 8) status = 'critical';
         else if (eq.type === 'quente' && temp < 60) status = 'critical';
 
+        const chosenAction = correctiveActions[eq.id] || 'Avisar Gerência / Verificar Frio';
+
         return addDoc(collection(db, 'temperature_logs'), {
           companyId: companyId,
           equipment: eq.name,
           equipmentId: eq.id,
           temperature: temp,
-          correctiveAction: status === 'critical' ? 'Avisar Gerência / Verificar Frio' : '',
+          correctiveAction: status === 'critical' ? chosenAction : '',
           date: dateIso,
           staffId: selectedStaff.id,
           staffName: selectedStaff.name,
@@ -331,7 +366,7 @@ export default function TemperatureForm() {
 
       await Promise.all(promises);
       setSuccess('Temperaturas registadas com sucesso!');
-      setTemperatures({}); setPin(''); setDatetime(getCurrentDateTimeLocal());
+      setTemperatures({}); setCorrectiveActions({}); setPin(''); setDatetime(getCurrentDateTimeLocal());
       
       await fetchTodayStatus();
       setTimeout(() => setSuccess(''), 3000);
@@ -342,7 +377,24 @@ export default function TemperatureForm() {
   const resetModals = () => {
     setLogToDelete(null); setDeleteReason(''); setDeleteStaffId(''); setDeletePin('');
     setEditingLog(null); setEditReason(''); setEditStaffId(''); setEditPin('');
+    setEditCorrectiveAction(CORRECTIVE_ACTION_OPTIONS[0]);
     setModalError('');
+  };
+
+  const isEditingValueCritical = () => {
+    if (!editingLog || !editTempValue || editTempValue.trim() === '') return false;
+    const tempNum = parseFloat(editTempValue.replace(',', '.'));
+    if (isNaN(tempNum)) return false;
+    const eq = equipments.find(e => e.id === editingLog.equipmentId);
+    if (eq) {
+      if (eq.type === 'congelacao') return tempNum > -15;
+      if (eq.type === 'refrigeracao') return tempNum > 8;
+      if (eq.type === 'quente') return tempNum < 60;
+    } else {
+      if (editingLog.equipment.toLowerCase().includes('arca')) return tempNum > -15;
+      if (tempNum > 8 && tempNum < 60) return true;
+    }
+    return false;
   };
 
   const verifyPinForAction = async (formStaffId: string, formPin: string) => {
@@ -408,7 +460,7 @@ export default function TemperatureForm() {
       const newData = {
         temperature: tempNum,
         status: status,
-        correctiveAction: status === 'critical' ? 'Avisar Gerência / Verificar Frio' : ''
+        correctiveAction: status === 'critical' ? (editCorrectiveAction || CORRECTIVE_ACTION_OPTIONS[0]) : ''
       };
 
       await updateDoc(doc(db, 'temperature_logs', editingLog.id), newData);
@@ -465,7 +517,14 @@ export default function TemperatureForm() {
                     <p className="font-bold text-sm text-slate-800">{eq.name}</p>
                     <p className="text-[10px] text-slate-500 uppercase font-bold mt-0.5">{eq.type}</p>
                   </div>
-                  <button onClick={() => handleDeleteEquipment(eq.id)} className="p-2.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors"><Trash2 size={18}/></button>
+                  {eqIdToDelete === eq.id ? (
+                    <div className="flex items-center gap-1.5">
+                      <button type="button" onClick={() => setEqIdToDelete(null)} className="px-2.5 py-1.5 text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg">Não</button>
+                      <button type="button" onClick={() => handleDeleteEquipment(eq.id)} className="px-2.5 py-1.5 text-xs font-bold bg-red-600 hover:bg-red-700 text-white rounded-lg">Apagar</button>
+                    </div>
+                  ) : (
+                    <button type="button" onClick={() => setEqIdToDelete(eq.id)} className="p-2.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors"><Trash2 size={18}/></button>
+                  )}
                 </div>
               ))}
               {equipments.length === 0 && <p className="text-sm text-slate-400 text-center py-6 font-medium">Nenhuma máquina registada. Adicione a sua primeira máquina acima.</p>}
@@ -558,6 +617,23 @@ export default function TemperatureForm() {
                 <Plus size={28} />
               </button>
             </div>
+
+            {isEditingValueCritical() && (
+              <div className="mb-6 p-3.5 bg-red-50 border border-red-200 rounded-xl animate-in fade-in">
+                <label className="block text-xs font-black text-red-700 uppercase tracking-wider mb-1.5">
+                  Temperatura Fora do Limite — Ação Corretiva (ASAE):
+                </label>
+                <select
+                  className="w-full p-2.5 text-xs font-bold text-slate-800 bg-white border border-red-200 rounded-lg outline-none focus:ring-2 focus:ring-red-400"
+                  value={editCorrectiveAction}
+                  onChange={(e) => setEditCorrectiveAction(e.target.value)}
+                >
+                  {CORRECTIVE_ACTION_OPTIONS.map(opt => (
+                    <option key={opt} value={opt}>{opt}</option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="space-y-4 mb-6 pt-4 border-t border-slate-100">
               <div>
@@ -670,49 +746,77 @@ export default function TemperatureForm() {
           
           <div className="p-6 sm:p-8 bg-slate-50">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-              {equipments.map(eq => (
-                <div key={eq.id} className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between hover:shadow-md hover:border-blue-300 transition-all group">
-                  <div className="mb-4">
-                    <h3 className="font-bold text-slate-800 text-sm sm:text-base leading-tight line-clamp-2 group-hover:text-blue-700 transition-colors" title={eq.name}>{eq.name}</h3>
-                    <p className="text-[10px] sm:text-xs font-bold text-slate-500 mt-1.5 bg-slate-100 inline-block px-2 py-1 rounded-md">{getLimits(eq.type)}</p>
-                  </div>
-                  
-                  <div className="flex items-center gap-2 mt-auto">
-                    <button 
-                      type="button" 
-                      onPointerDown={(e) => { e.preventDefault(); startChanging(eq.id, 'dec'); }} 
-                      onPointerUp={stopChanging}
-                      onPointerLeave={stopChanging}
-                      className="w-12 h-12 sm:w-14 sm:h-14 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center hover:bg-blue-100 transition-colors active:scale-95 shrink-0 touch-none select-none"
-                    >
-                      <Minus size={24} />
-                    </button>
+              {equipments.map(eq => {
+                const isCrit = isValueCritical(eq.type, temperatures[eq.id]);
+                const placeholderVal = eq.type === 'congelacao' ? 'Ex: -18.5' : eq.type === 'quente' ? 'Ex: 68.0' : 'Ex: 3.5';
+                return (
+                  <div key={eq.id} className={`bg-white p-4 sm:p-5 rounded-2xl border shadow-sm flex flex-col justify-between hover:shadow-md transition-all group ${isCrit ? 'border-red-300 ring-2 ring-red-100' : 'border-slate-200 hover:border-blue-300'}`}>
+                    <div className="mb-4 flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="font-bold text-slate-800 text-sm sm:text-base leading-tight line-clamp-2 group-hover:text-blue-700 transition-colors" title={eq.name}>{eq.name}</h3>
+                        <p className="text-[10px] sm:text-xs font-bold text-slate-500 mt-1.5 bg-slate-100 inline-block px-2 py-1 rounded-md">{getLimits(eq.type)}</p>
+                      </div>
+                      {isCrit && (
+                        <span className="text-[10px] font-black uppercase tracking-wider bg-red-100 text-red-700 px-2 py-1 rounded-md shrink-0">
+                          Fora do Limite
+                        </span>
+                      )}
+                    </div>
                     
-                    <div className="relative flex-1">
-                      <input
-                        type="number"
-                        step="0.1"
-                        inputMode="decimal"
-                        placeholder="Ex: 3.5"
-                        className="w-full h-12 sm:h-14 pr-8 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none font-black text-slate-800 bg-slate-50 text-center text-lg sm:text-xl shadow-inner transition-colors [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        value={temperatures[eq.id] || ''}
-                        onChange={(e) => handleTempChange(eq.id, e.target.value)}
-                      />
-                      <span className="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm sm:text-base pointer-events-none">ºC</span>
+                    <div className="flex items-center gap-2 mt-auto">
+                      <button 
+                        type="button" 
+                        onPointerDown={(e) => { e.preventDefault(); startChanging(eq.id, 'dec', eq.type); }} 
+                        onPointerUp={stopChanging}
+                        onPointerLeave={stopChanging}
+                        className="w-12 h-12 sm:w-14 sm:h-14 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center hover:bg-blue-100 transition-colors active:scale-95 shrink-0 touch-none select-none"
+                      >
+                        <Minus size={24} />
+                      </button>
+                      
+                      <div className="relative flex-1">
+                        <input
+                          type="number"
+                          step="0.1"
+                          inputMode="decimal"
+                          placeholder={placeholderVal}
+                          className={`w-full h-12 sm:h-14 pr-8 border rounded-xl focus:ring-2 outline-none font-black text-center text-lg sm:text-xl shadow-inner transition-colors [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${isCrit ? 'border-red-300 bg-red-50/40 text-red-700 focus:ring-red-400' : 'border-slate-200 bg-slate-50 text-slate-800 focus:ring-blue-500'}`}
+                          value={temperatures[eq.id] || ''}
+                          onChange={(e) => handleTempChange(eq.id, e.target.value)}
+                        />
+                        <span className="absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-sm sm:text-base pointer-events-none">ºC</span>
+                      </div>
+
+                      <button 
+                        type="button" 
+                        onPointerDown={(e) => { e.preventDefault(); startChanging(eq.id, 'inc', eq.type); }} 
+                        onPointerUp={stopChanging}
+                        onPointerLeave={stopChanging}
+                        className="w-12 h-12 sm:w-14 sm:h-14 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center hover:bg-blue-100 transition-colors active:scale-95 shrink-0 touch-none select-none"
+                      >
+                        <Plus size={24} />
+                      </button>
                     </div>
 
-                    <button 
-                      type="button" 
-                      onPointerDown={(e) => { e.preventDefault(); startChanging(eq.id, 'inc'); }} 
-                      onPointerUp={stopChanging}
-                      onPointerLeave={stopChanging}
-                      className="w-12 h-12 sm:w-14 sm:h-14 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center hover:bg-blue-100 transition-colors active:scale-95 shrink-0 touch-none select-none"
-                    >
-                      <Plus size={24} />
-                    </button>
+                    {isCrit && (
+                      <div className="mt-3 pt-3 border-t border-red-100 animate-in fade-in">
+                        <label className="block text-[11px] font-black text-red-700 uppercase tracking-wider mb-1">
+                          Ação Corretiva (ASAE):
+                        </label>
+                        <select
+                          className="w-full p-2 text-xs font-bold text-slate-800 bg-red-50/60 border border-red-200 rounded-lg outline-none focus:ring-2 focus:ring-red-400"
+                          value={correctiveActions[eq.id] || CORRECTIVE_ACTION_OPTIONS[0]}
+                          onChange={(e) => setCorrectiveActions(prev => ({ ...prev, [eq.id]: e.target.value }))}
+                        >
+                          {CORRECTIVE_ACTION_OPTIONS.map(opt => (
+                            <option key={opt} value={opt}>{opt}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
               {equipments.length === 0 && (
                 <div className="col-span-full p-12 text-center text-slate-500 bg-white rounded-2xl border-2 border-dashed border-slate-200">
                   <div className="w-20 h-20 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-4"><Thermometer size={40} className="text-slate-300" /></div>
@@ -785,24 +889,41 @@ export default function TemperatureForm() {
               {recentLogs.length === 0 ? (
                 <tr><td colSpan={5} className="p-8 text-center text-slate-500 font-medium">Sem registos recentes.</td></tr>
               ) : (
-                recentLogs.map(log => (
-                  <tr key={log.id} className="hover:bg-slate-50/80 transition-colors group">
-                    <td className="p-5 text-sm font-medium text-slate-600">{new Date(log.date).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' })}</td>
-                    <td className="p-5 text-sm font-bold text-slate-800">{log.equipment}</td>
-                    <td className="p-5">
-                      <span className={`text-sm font-black px-2.5 py-1 rounded-md ${log.status === 'critical' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-700'}`}>
-                        {log.temperature} ºC
-                      </span>
-                    </td>
-                    <td className="p-5 text-sm text-slate-500 font-medium">{log.staffName}</td>
-                    <td className="p-5 text-center">
-                      <div className="flex items-center justify-center gap-2 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button onClick={() => {setEditingLog(log); setEditTempValue(log.temperature.toString());}} className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Corrigir Temperatura"><Edit2 size={16}/></button>
-                        <button onClick={() => setLogToDelete(log)} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Apagar Registo"><Trash2 size={16}/></button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                recentLogs.map(log => {
+                  const isClosed = log.isClosedDay || (typeof log.correctiveAction === 'string' && log.correctiveAction.startsWith('ENCERRADO'));
+                  return (
+                    <tr key={log.id} className="hover:bg-slate-50/80 transition-colors group">
+                      <td className="p-5 text-sm font-medium text-slate-600">{new Date(log.date).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' })}</td>
+                      <td className="p-5 text-sm font-bold text-slate-800">{log.equipment}</td>
+                      <td className="p-5">
+                        {isClosed ? (
+                          <span className="text-xs font-black px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100">
+                            Encerrado
+                          </span>
+                        ) : (
+                          <span className={`text-sm font-black px-2.5 py-1 rounded-md ${log.status === 'critical' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-700'}`}>
+                            {log.temperature} ºC
+                          </span>
+                        )}
+                      </td>
+                      <td className="p-5 text-sm text-slate-500 font-medium">{log.staffName}</td>
+                      <td className="p-5 text-center">
+                        <div className="flex items-center justify-center gap-2 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button onClick={() => {
+                            setEditingLog(log);
+                            setEditTempValue(log.temperature.toString());
+                            setEditCorrectiveAction(
+                              log.correctiveAction && !log.correctiveAction.startsWith('ENCERRADO')
+                                ? log.correctiveAction
+                                : CORRECTIVE_ACTION_OPTIONS[0]
+                            );
+                          }} className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors" title="Corrigir Temperatura"><Edit2 size={16}/></button>
+                          <button onClick={() => setLogToDelete(log)} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors" title="Apagar Registo"><Trash2 size={16}/></button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

@@ -1,4 +1,4 @@
-import { Thermometer, Droplet, Package, ClipboardCheck, AlertTriangle, Loader2, AlertCircle, Files, X, Wand2, Trash2, ShieldCheck, Clock, CheckCircle2, CalendarOff, KeyRound, UserCircle, Save, Search, Database, ArrowRight, CreditCard, Crown, ChevronLeft, Activity, FileText } from 'lucide-react';
+import { Thermometer, Droplet, Package, ClipboardCheck, AlertTriangle, Loader2, AlertCircle, Files, X, Wand2, Trash2, ShieldCheck, Clock, CheckCircle2, CalendarOff, KeyRound, UserCircle, Save, Search, Database, ArrowRight, FileText } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import React, { useState, useEffect } from 'react';
 import { collection, query, where, getDocs, addDoc, deleteDoc, doc, orderBy, limit, updateDoc, getDoc } from 'firebase/firestore';
@@ -6,9 +6,47 @@ import { db } from '../lib/firebase';
 import { generateHACCPReportCombined, generateHACCPReportSingleEquipment, generateHACCPReportOils } from '../lib/pdfGenerator';
 import { startOfMonth, endOfMonth } from 'date-fns';
 import { useAuth } from '../contexts/AuthContext';
+import UpgradeModal from '../components/UpgradeModal';
+
+function LiveClock() {
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(new Date());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const formattedDate = now.toLocaleDateString('pt-PT', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  });
+  const capitalizedDate = formattedDate.charAt(0).toUpperCase() + formattedDate.slice(1);
+
+  return (
+    <div className="bg-gradient-to-br from-slate-900 via-slate-900 to-slate-800 text-white px-6 py-4 rounded-2xl shadow-xl border border-slate-700/80 flex flex-col items-center sm:items-end w-full sm:w-auto relative overflow-hidden group">
+      <div className="absolute -top-10 -right-10 w-28 h-28 bg-amber-400/10 rounded-full blur-2xl pointer-events-none" />
+      <div className="flex items-center gap-2.5">
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-[10px] font-black uppercase tracking-widest text-emerald-400">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          Ativo
+        </span>
+        <div className="text-3xl font-black font-mono tracking-widest text-amber-400 drop-shadow-[0_0_8px_rgba(251,191,36,0.35)]">
+          {now.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+        </div>
+      </div>
+      <div className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1.5 border-t border-slate-700/60 pt-1.5 w-full text-center sm:text-right">
+        {capitalizedDate}
+      </div>
+    </div>
+  );
+}
 
 export default function Dashboard() {
-  const { trialDaysLeft, companyId, currentUser } = useAuth();
+  const { trialDaysLeft, subscriptionPlan, companyId, currentUser } = useAuth();
 
   const [isExportingCombined, setIsExportingCombined] = useState(false);
   const [isExportingIndividual, setIsExportingIndividual] = useState(false);
@@ -51,11 +89,16 @@ export default function Dashboard() {
   const [closedError, setClosedError] = useState('');
 
   const handleTitleClick = () => {
-    setDevClickCount(prev => prev + 1);
-    if (devClickCount >= 6) { setShowDevPanel(true); setDevClickCount(0); }
+    if (companyId !== 'master_junior') return;
+    setDevClickCount(prev => {
+      const next = prev + 1;
+      if (next >= 7) {
+        setShowDevPanel(true);
+        return 0;
+      }
+      return next;
+    });
   };
-
-  const [now, setNow] = useState(new Date());
 
   const [stats, setStats] = useState({
     temperaturas: 0, alertas: 0, oleos: 0, alertasOleos: 0, mercadorias: 0, alertasMercadorias: 0, limpezas: 0
@@ -65,13 +108,6 @@ export default function Dashboard() {
   const [diasSemLimpeza, setDiasSemLimpeza] = useState<number>(0);
   const [diasSemOleo, setDiasSemOleo] = useState<number>(0);
   const [docsAExpirar, setDocsAExpirar] = useState<any[]>([]);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setNow(new Date());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   const fetchDashboardData = async () => {
     if (!companyId) return;
@@ -298,6 +334,7 @@ export default function Dashboard() {
   };
 
   const handleClearDatabase = async () => {
+    if (companyId !== 'master_junior') return;
     setIsDeleting(true);
     try {
       const collections = ['temperature_logs', 'oil_logs', 'goods_logs', 'cleaning_logs'];
@@ -315,6 +352,7 @@ export default function Dashboard() {
   };
 
   const executeDataGeneration = async () => {
+    if (companyId !== 'master_junior') return;
     setIsGenerating(true); setGenerationError('');
     try {
       if (!genStartDate || !genEndDate) throw new Error("Selecione o intervalo de datas.");
@@ -466,8 +504,8 @@ export default function Dashboard() {
       const msg = `ENCERRADO (${closedReason})`;
 
       temps.forEach(eq => {
-        promises.push(addDoc(collection(db, 'temperature_logs'), { companyId, equipment: eq.name, equipmentId: eq.id, temperature: 0, correctiveAction: msg, date: dateMorning, staffId: staff.id, staffName: staff.name, status: 'ok' }));
-        promises.push(addDoc(collection(db, 'temperature_logs'), { companyId, equipment: eq.name, equipmentId: eq.id, temperature: 0, correctiveAction: msg, date: dateEvening, staffId: staff.id, staffName: staff.name, status: 'ok' }));
+        promises.push(addDoc(collection(db, 'temperature_logs'), { companyId, equipment: eq.name, equipmentId: eq.id, temperature: 0, isClosedDay: true, correctiveAction: msg, date: dateMorning, staffId: staff.id, staffName: staff.name, status: 'ok' }));
+        promises.push(addDoc(collection(db, 'temperature_logs'), { companyId, equipment: eq.name, equipmentId: eq.id, temperature: 0, isClosedDay: true, correctiveAction: msg, date: dateEvening, staffId: staff.id, staffName: staff.name, status: 'ok' }));
       });
 
       const areas = ['WC Homens', 'WC Senhoras', 'Cozinha', 'Sala de Refeições'];
@@ -487,9 +525,6 @@ export default function Dashboard() {
       
     } catch (err) { setClosedError('Erro ao registar o encerramento da loja.'); } finally { setIsClosingDay(false); }
   };
-
-  const formattedDate = now.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  const capitalizedDate = formattedDate.charAt(0).toUpperCase() + formattedDate.slice(1);
 
   // --- CÁLCULO DO HEALTH SCORE COM RIGOR ASAE ---
   let healthScore = 100;
@@ -516,7 +551,7 @@ export default function Dashboard() {
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12 relative animate-in fade-in duration-500">
       
-      {/* O BANNER DE 7 DIAS GRÁTIS */}
+      {/* O BANNER DE AVISO <= 7 DIAS (DIFERENCIA TESTE GRÁTIS DE SUBSCRIÇÃO PAGA) */}
       {trialDaysLeft !== null && trialDaysLeft <= 7 && companyId !== 'master_junior' && (
         <div className="bg-gradient-to-r from-amber-500 to-orange-600 rounded-xl shadow-lg p-5 mb-2 flex flex-col sm:flex-row items-center justify-between gap-4 border border-orange-500 animate-in fade-in slide-in-from-top-4 relative overflow-hidden">
           <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3"></div>
@@ -526,9 +561,13 @@ export default function Dashboard() {
             </div>
             <div>
               <h3 className="text-white font-black text-lg sm:text-xl drop-shadow-sm flex items-center gap-2">
-                Atenção: O seu período de teste termina em {trialDaysLeft} {trialDaysLeft === 1 ? 'dia' : 'dias'}
+                {subscriptionPlan && subscriptionPlan !== 'trial'
+                  ? `Atenção: A sua subscrição termina em ${trialDaysLeft} ${trialDaysLeft === 1 ? 'dia' : 'dias'}`
+                  : `Atenção: O seu período de teste termina em ${trialDaysLeft} ${trialDaysLeft === 1 ? 'dia' : 'dias'}`}
               </h3>
-              <p className="text-orange-50 font-medium text-sm drop-shadow-sm mt-0.5">Garanta o acesso sem interrupções. Continue a proteger o seu negócio e a evitar multas.</p>
+              <p className="text-orange-50 font-medium text-sm drop-shadow-sm mt-0.5">
+                Garanta o acesso sem interrupções. Continue a proteger o seu negócio e a evitar multas.
+              </p>
             </div>
           </div>
           <button onClick={() => setShowUpgradeModal(true)} className="relative z-10 bg-white text-orange-600 hover:bg-orange-50 px-6 py-3 rounded-xl font-black shadow-xl hover:shadow-[0_0_20px_rgba(255,255,255,0.3)] transition-all whitespace-nowrap flex items-center gap-2 hover:-translate-y-0.5 border border-white/50">
@@ -537,103 +576,11 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* NOVO MODAL PREMIUM: JANELA DE PAGAMENTO E PLANOS */}
-      {showUpgradeModal && (
-        <div className="fixed inset-0 bg-slate-900/90 backdrop-blur-sm flex items-center justify-center z-[100] p-4 animate-in fade-in duration-300" onClick={() => setShowUpgradeModal(false)}>
-          <div className="bg-white rounded-[2.5rem] shadow-[0_0_80px_rgba(0,0,0,0.5)] max-w-6xl w-full max-h-[95vh] overflow-y-auto relative p-6 sm:p-12 text-center border border-slate-100" onClick={e => e.stopPropagation()}>
-            <button onClick={() => setShowUpgradeModal(false)} className="absolute top-6 right-6 sm:top-10 sm:right-10 text-slate-400 hover:text-red-500 bg-slate-100 hover:bg-slate-200 p-3 rounded-full transition-all z-[110]">
-              <X size={28} />
-            </button>
-
-            <div className="inline-flex items-center justify-center p-4 bg-amber-400 rounded-3xl mb-6 shadow-xl shadow-amber-200/50 text-slate-900">
-              <ShieldCheck size={40} />
-            </div>
-            <h2 className="text-3xl sm:text-5xl font-black text-slate-900 mb-4 tracking-tight">Faça o Upgrade para Premium</h2>
-            <p className="text-slate-500 mb-12 max-w-2xl mx-auto text-lg leading-relaxed">Liberte todo o potencial do seu restaurante. HACCP 100% digital, sem falhas e à prova de multas.</p>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-12 text-left">
-              {/* PLANO MENSAL */}
-              <div className="bg-white p-6 rounded-3xl border border-slate-200 flex flex-col hover:border-slate-300 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 group shadow-sm">
-                <h3 className="text-slate-800 font-bold text-xl mb-2">Mensal</h3>
-                <div className="flex items-baseline gap-1 mb-8">
-                  <span className="text-4xl font-black text-slate-900">29,90€</span>
-                  <span className="text-slate-500 font-medium">/mês</span>
-                </div>
-                <ul className="space-y-3 mb-8 flex-1 text-slate-600 text-sm">
-                  <li className="flex gap-2 font-medium"><CheckCircle2 size={18} className="text-blue-500 shrink-0"/> Registos Ilimitados</li>
-                  <li className="flex gap-2 font-medium"><CheckCircle2 size={18} className="text-blue-500 shrink-0"/> PDFs Automáticos</li>
-                </ul>
-              </div>
-
-              {/* PLANO TRIMESTRAL */}
-              <div className="bg-white p-6 rounded-3xl border border-slate-200 flex flex-col hover:border-slate-300 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 group shadow-sm">
-                <h3 className="text-slate-800 font-bold text-xl mb-2">Trimestral</h3>
-                <div className="flex items-baseline gap-1 mb-8">
-                  <span className="text-4xl font-black text-slate-900">79,90€</span>
-                  <span className="text-slate-500 font-medium">/trim</span>
-                </div>
-                <ul className="space-y-3 mb-8 flex-1 text-slate-600 text-sm">
-                  <li className="flex gap-2 font-medium"><CheckCircle2 size={18} className="text-blue-500 shrink-0"/> Registos Ilimitados</li>
-                  <li className="flex gap-2 font-medium"><CheckCircle2 size={18} className="text-blue-500 shrink-0"/> PDFs Automáticos</li>
-                </ul>
-              </div>
-
-              {/* PLANO ANUAL */}
-              <div className="bg-gradient-to-b from-blue-50 to-white p-6 rounded-3xl border-2 border-blue-600 flex flex-col relative ring-8 ring-blue-600/10 shadow-2xl transform lg:scale-105 z-10">
-                <div className="absolute -top-4 left-1/2 -translate-x-1/2 bg-blue-600 text-white text-[10px] font-black px-4 py-1.5 rounded-full uppercase tracking-widest shadow-md">Mais Escolhido</div>
-                <h3 className="text-slate-900 font-bold text-xl mb-2 mt-2">Anual</h3>
-                <div className="flex items-baseline gap-1 mb-2">
-                  <span className="text-5xl font-black text-blue-600">329,90€</span>
-                  <span className="text-slate-500 font-medium">/ano</span>
-                </div>
-                <div className="text-[10px] bg-amber-100 text-amber-800 font-black px-3 py-1.5 rounded-lg mb-6 w-max border border-amber-200">Oferta Imediata</div>
-                <ul className="space-y-4 mb-8 flex-1 text-slate-700 text-sm font-medium">
-                  <li className="flex gap-2"><CheckCircle2 size={18} className="text-blue-600 shrink-0"/> Suporte VIP prioritário</li>
-                  <li className="flex gap-2"><CheckCircle2 size={18} className="text-blue-600 shrink-0"/> Registos Ilimitados</li>
-                  <li className="flex gap-2"><CheckCircle2 size={18} className="text-blue-600 shrink-0"/> Exportação PDF ASAE</li>
-                </ul>
-              </div>
-
-              {/* PLANO VITALÍCIO */}
-              <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 p-6 rounded-3xl border border-slate-700 flex flex-col relative overflow-hidden shadow-[0_10px_40px_rgba(0,0,0,0.3)] hover:shadow-[0_15px_50px_rgba(251,191,36,0.15)] transition-all duration-300">
-                <div className="absolute top-0 right-0 w-32 h-32 bg-amber-400/10 rounded-bl-full blur-xl"></div>
-                <h3 className="text-white font-bold text-xl mb-2 flex items-center gap-2 relative z-10"><Crown size={20} className="text-amber-400 drop-shadow-[0_0_10px_rgba(251,191,36,0.5)]"/> Vitalício</h3>
-                <div className="flex items-baseline gap-1 mb-8 relative z-10">
-                  <span className="text-4xl font-black text-white">1490€</span>
-                  <span className="text-slate-400 font-medium">/único</span>
-                </div>
-                <ul className="space-y-3 mb-8 flex-1 text-slate-300 text-sm relative z-10">
-                  <li className="flex gap-2"><CheckCircle2 size={18} className="text-amber-400 shrink-0"/> Sem Mensalidades</li>
-                  <li className="flex gap-2"><CheckCircle2 size={18} className="text-amber-400 shrink-0"/> Atualizações Infinitas</li>
-                  <li className="flex gap-2"><CheckCircle2 size={18} className="text-amber-400 shrink-0"/> Destaque no Suporte</li>
-                </ul>
-              </div>
-            </div>
-
-            <div className="bg-slate-900 p-8 sm:p-10 rounded-[2.5rem] text-left text-white max-w-4xl mx-auto shadow-2xl relative overflow-hidden mb-12">
-              <div className="absolute top-0 left-0 w-2 bg-amber-400 h-full"></div>
-              <h4 className="font-bold flex items-center gap-3 mb-8 text-amber-400 text-xl"><CreditCard size={28}/> Como ativar a sua conta Premium:</h4>
-              <ol className="space-y-6 text-lg text-slate-300">
-                <li className="flex items-start gap-4">
-                  <span className="text-slate-500 font-black text-2xl mt-[-4px]">1.</span> 
-                  <span>Efetue o pagamento por <strong>MBWay</strong> para o número: <span className="bg-slate-800 text-amber-400 font-mono font-bold px-4 py-2 rounded-xl border border-slate-700 ml-2 shadow-inner tracking-widest">964 634 672</span></span>
-                </li>
-                <li className="flex items-start gap-4">
-                  <span className="text-slate-500 font-black text-2xl mt-[-4px]">2.</span> 
-                  <span>Envie o comprovativo pelo WhatsApp com o email: <strong className="bg-slate-800 text-white px-3 py-1 rounded-lg border border-slate-700">{currentUser?.email}</strong></span>
-                </li>
-              </ol>
-            </div>
-
-            <div className="flex flex-col items-center gap-6 mt-8">
-              <button onClick={() => setShowUpgradeModal(false)} className="flex items-center gap-2 text-slate-500 hover:text-slate-900 font-bold transition-colors text-lg bg-slate-100 px-8 py-4 rounded-2xl hover:bg-slate-200">
-                <ChevronLeft size={24} /> Voltar ao Dashboard
-              </button>
-              <p className="text-xs font-bold text-slate-400 tracking-widest uppercase">Sistema desenvolvido por JuniorDev - Todos os direitos reservados.</p>
-            </div>
-          </div>
-        </div>
-      )}
+      <UpgradeModal
+        isOpen={showUpgradeModal}
+        onClose={() => setShowUpgradeModal(false)}
+        userEmail={currentUser?.email}
+      />
       
       {successMessage && (
         <div className="fixed inset-0 bg-slate-900/60 flex items-center justify-center z-50 p-4 animate-in fade-in">
@@ -713,24 +660,17 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* CABEÇALHO COM O RELÓGIO PREMIUM */}
+      {/* CABEÇALHO COM O RELÓGIO PREMIUM ISOLADO */}
       <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-6">
         <div className="flex items-center gap-4">
-          <img src="/logo.png" alt="Logótipo O Júnior" className="w-28 h-28 object-contain rounded-xl shadow-sm bg-white p-2 border border-slate-100" />
+          <img src="/logo.png" alt="Logótipo HACCP Digital" className="w-28 h-28 object-contain rounded-2xl shadow-sm bg-white p-2.5 border border-slate-200/80" />
           <div>
-            <h1 className="text-2xl font-bold text-slate-900 cursor-pointer select-none" onClick={handleTitleClick}>Visão Geral</h1>
-            <p className="text-slate-500">Resumo do estado HACCP do seu estabelecimento.</p>
+            <h1 className={`text-2xl sm:text-3xl font-black text-slate-900 tracking-tight select-none ${companyId === 'master_junior' ? 'cursor-pointer' : ''}`} onClick={handleTitleClick}>Visão Geral</h1>
+            <p className="text-slate-500 font-medium">Resumo do estado HACCP do seu estabelecimento.</p>
           </div>
         </div>
         
-        <div className="bg-slate-900 text-white px-6 py-3.5 rounded-2xl shadow-xl border border-slate-800 flex flex-col items-center sm:items-end w-full sm:w-auto transform hover:scale-105 transition-transform duration-300 ease-out">
-          <div className="text-3xl font-black font-mono tracking-widest text-amber-400 drop-shadow-[0_0_8px_rgba(251,191,36,0.5)]">
-            {now.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-          </div>
-          <div className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1.5 border-t border-slate-700/50 pt-1.5 w-full text-center sm:text-right">
-            {capitalizedDate}
-          </div>
-        </div>
+        <LiveClock />
       </div>
 
       {/* CARTOES ESTATÍSTICAS */}
@@ -951,8 +891,8 @@ export default function Dashboard() {
 
       </div>
 
-      {/* DEV PANEL SECRETO */}
-      {showDevPanel && (
+      {/* DEV PANEL SECRETO (EXCLUSIVO MASTER JUNIOR) */}
+      {companyId === 'master_junior' && showDevPanel && (
         <div className="mt-8 bg-slate-900 rounded-2xl p-6 md:p-8 border border-slate-800 shadow-2xl animate-in fade-in slide-in-from-bottom-4 relative overflow-hidden">
           <div className="absolute right-0 top-0 opacity-5"><Database size={200}/></div>
           <div className="flex flex-col xl:flex-row items-start justify-between gap-6 relative z-10">
