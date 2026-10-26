@@ -89,25 +89,42 @@ export default function CleaningForm() {
       const snap = await getDocs(q);
       
       const logsByArea: Record<string, any[]> = {};
-      snap.forEach(doc => {
-        const data = doc.data();
+      const dupDeletePromises: Promise<any>[] = [];
+
+      snap.forEach(docSnap => {
+        const data = docSnap.data();
         const logDate = new Date(data.date);
         const logDateStr = logDate.toLocaleDateString('pt-PT');
         
         if (logDateStr === todayStr) {
           const timeStr = logDate.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+          const isClosedEntry = data.isClosedDay || (Array.isArray(data.tasks) && data.tasks.some((t: string) => t.startsWith('ENCERRADO')));
           
           if (!logsByArea[data.area]) logsByArea[data.area] = [];
+
+          // Evitar e limpar registos de ENCERRADO duplicados na mesma área no mesmo dia
+          const alreadyHasClosed = logsByArea[data.area].some(existing => existing.isClosedDay);
+          if (isClosedEntry && alreadyHasClosed) {
+            dupDeletePromises.push(deleteDoc(doc(db, 'cleaning_logs', docSnap.id)));
+            return;
+          }
+
           logsByArea[data.area].push({
-            id: doc.id,
+            id: docSnap.id,
             time: timeStr,
+            staffId: data.staffId || '',
             staffName: data.staffName,
             tasks: data.tasks || [], 
+            isClosedDay: isClosedEntry,
             timestamp: logDate.getTime(),
             originalDate: data.date
           });
         }
       });
+
+      if (dupDeletePromises.length > 0) {
+        await Promise.all(dupDeletePromises);
+      }
 
       Object.keys(logsByArea).forEach(areaKey => {
         logsByArea[areaKey].sort((a, b) => a.timestamp - b.timestamp);
@@ -148,6 +165,41 @@ export default function CleaningForm() {
 
     return () => { unsubAreas(); unsubStaff(); };
   }, [companyId]);
+
+  // Se hoje já for um Dia de Descanso (ENCERRADO) e existir uma área nova sem registo (ex: Armazém), sincronizar automaticamente
+  useEffect(() => {
+    if (!companyId || cleaningAreas.length === 0) return;
+    const allTodayLogs = (Object.values(todayCleanings) as any[][]).flat();
+    const closedReference = allTodayLogs.find((l: any) => l && (l.isClosedDay || (Array.isArray(l.tasks) && l.tasks.some((t: string) => t.startsWith('ENCERRADO')))));
+    if (!closedReference) return;
+
+    const missingAreas = cleaningAreas.filter(a => !todayCleanings[a.name] || todayCleanings[a.name].length === 0);
+    if (missingAreas.length === 0) return;
+
+    let isMounted = true;
+    const syncMissingClosedAreas = async () => {
+      try {
+        await Promise.all(
+          missingAreas.map(a =>
+            addDoc(collection(db, 'cleaning_logs'), {
+              companyId,
+              date: closedReference.originalDate,
+              area: a.name,
+              tasks: closedReference.tasks,
+              isClosedDay: true,
+              staffId: closedReference.staffId || '',
+              staffName: closedReference.staffName
+            })
+          )
+        );
+        if (isMounted) await fetchTodayStatus();
+      } catch (e) {
+        console.error('Erro ao sincronizar dia encerrado para nova área:', e);
+      }
+    };
+    syncMissingClosedAreas();
+    return () => { isMounted = false; };
+  }, [companyId, cleaningAreas, todayCleanings]);
 
   // Garantir que a select box não fica em branco se uma área for apagada
   useEffect(() => {

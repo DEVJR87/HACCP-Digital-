@@ -86,10 +86,7 @@ export default function OilsForm() {
   const fetchTodayStatus = async () => {
     if (!companyId) return;
     try {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const todayIso = today.toISOString();
-
+      const todayStr = new Date().toLocaleDateString('pt-PT');
       const fetchStart = new Date();
       fetchStart.setDate(fetchStart.getDate() - 2);
       const fetchStartIso = fetchStart.toISOString();
@@ -102,18 +99,23 @@ export default function OilsForm() {
       const snap = await getDocs(q);
       
       const logs: Record<string, any> = {};
-      snap.forEach(doc => {
-        const data = doc.data();
+      snap.forEach(docSnap => {
+        const data = docSnap.data();
+        const logDate = new Date(data.date);
+        const logDateStr = logDate.toLocaleDateString('pt-PT');
         
-        if (data.date >= todayIso) {
-          const logDate = new Date(data.date);
-          
+        if (logDateStr === todayStr) {
+          const isClosedEntry = data.isClosedDay || data.evaluation === 'Encerrado' || (typeof data.action === 'string' && data.action.startsWith('ENCERRADO'));
           if (!logs[data.equipmentId] || logs[data.equipmentId].timestamp < logDate.getTime()) {
               logs[data.equipmentId] = {
                 time: logDate.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }),
+                staffId: data.staffId || '',
                 staffName: data.staffName,
                 evaluation: data.evaluation,
+                action: data.action || '',
                 polar: data.polarCompounds,
+                isClosedDay: isClosedEntry,
+                originalDate: data.date,
                 timestamp: logDate.getTime()
               };
           }
@@ -157,6 +159,69 @@ export default function OilsForm() {
 
     return () => { unsubEq(); unsubStaff(); unsubLogs(); };
   }, [companyId]);
+
+  // Se hoje já for um Dia de Descanso (ENCERRADO) e existir uma fritadeira sem registo, sincronizar automaticamente
+  useEffect(() => {
+    if (!companyId || equipments.length === 0) return;
+    const missingFryers = equipments.filter(eq => !todayOils[eq.id]);
+    if (missingFryers.length === 0) return;
+
+    let isMounted = true;
+    const syncMissingClosedFryers = async () => {
+      try {
+        const todayStr = new Date().toLocaleDateString('pt-PT');
+        const fetchStart = new Date();
+        fetchStart.setDate(fetchStart.getDate() - 2);
+        const fetchStartIso = fetchStart.toISOString();
+
+        let closedRef: any = Object.values(todayOils).find((l: any) => l.isClosedDay);
+
+        if (!closedRef) {
+          const qClean = query(collection(db, 'cleaning_logs'), where('companyId', '==', companyId), where('date', '>=', fetchStartIso));
+          const snapClean = await getDocs(qClean);
+          snapClean.forEach(d => {
+            const data = d.data();
+            if (new Date(data.date).toLocaleDateString('pt-PT') === todayStr) {
+              const closedTask = Array.isArray(data.tasks) ? data.tasks.find((t: string) => t.startsWith('ENCERRADO')) : null;
+              if (data.isClosedDay || closedTask) {
+                closedRef = {
+                  originalDate: data.date,
+                  staffId: data.staffId || '',
+                  staffName: data.staffName,
+                  action: closedTask || 'ENCERRADO (Encerramento Semanal)'
+                };
+              }
+            }
+          });
+        }
+
+        if (!closedRef) return;
+
+        await Promise.all(
+          missingFryers.map(fry =>
+            addDoc(collection(db, 'oil_logs'), {
+              companyId,
+              equipment: fry.name,
+              equipmentId: fry.id,
+              evaluation: 'Encerrado',
+              polarCompounds: null,
+              action: closedRef.action || 'ENCERRADO (Encerramento Semanal)',
+              isClosedDay: true,
+              date: closedRef.originalDate,
+              staffId: closedRef.staffId || '',
+              staffName: closedRef.staffName,
+              status: 'ok'
+            })
+          )
+        );
+        if (isMounted) await fetchTodayStatus();
+      } catch (e) {
+        console.error('Erro ao sincronizar dia encerrado nas fritadeiras:', e);
+      }
+    };
+    syncMissingClosedFryers();
+    return () => { isMounted = false; };
+  }, [companyId, equipments, todayOils]);
 
   // --- FUNÇÕES DE GESTÃO DE FRITADEIRAS ---
   const handleAddEquipment = async (e: React.FormEvent) => {
@@ -553,10 +618,17 @@ export default function OilsForm() {
               <div key={eq.id} className={`p-5 rounded-2xl border-2 transition-all ${isDone ? 'bg-emerald-50/30 border-emerald-100' : 'bg-white border-red-200 shadow-[0_0_15px_rgba(220,38,38,0.1)]'}`}>
                 <div className="font-bold text-slate-800 text-base mb-2">{eq.name}</div>
                 {isDone ? (
-                  <p className="text-sm text-slate-600 font-medium flex items-center gap-1.5">
-                    <CheckCircle2 size={16} className="text-emerald-500" /> 
-                    {log.time} - {log.staffName} {log.polar !== null ? `(${log.polar}%)` : ''}
-                  </p>
+                  <div>
+                    <p className="text-sm text-slate-600 font-medium flex items-center gap-1.5">
+                      <CheckCircle2 size={16} className="text-emerald-500" /> 
+                      {log.time} - {log.staffName} {!log.isClosedDay && log.polar !== null ? `(${log.polar}%)` : ''}
+                    </p>
+                    {log.isClosedDay && (
+                      <p className="text-xs text-slate-500 mt-1 font-medium">
+                        {log.action || 'ENCERRADO (Encerramento Semanal)'}
+                      </p>
+                    )}
+                  </div>
                 ) : (
                   <p className="text-sm text-red-600 font-bold flex items-center gap-1.5"><XCircle size={14}/> Avaliação Pendente</p>
                 )}

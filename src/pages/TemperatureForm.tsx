@@ -274,11 +274,51 @@ export default function TemperatureForm() {
 
   const handleAddEquipment = async (e: React.FormEvent) => {
     e.preventDefault(); setEqError('');
-    if (!newEqName.trim()) { setEqError('O nome do equipamento é obrigatório.'); return; }
+    const trimmedName = newEqName.trim();
+    if (!trimmedName) { setEqError('O nome do equipamento é obrigatório.'); return; }
     setIsManagingEq(true);
     try {
-      await addDoc(collection(db, 'equipments'), { companyId: companyId, name: newEqName.trim(), type: newEqType });
+      const docRef = await addDoc(collection(db, 'equipments'), { companyId: companyId, name: trimmedName, type: newEqType });
       setNewEqName('');
+
+      // Se hoje já for um Dia de Descanso (ENCERRADO), criar automaticamente os registos de encerramento para esta nova máquina
+      const todayIsoPrefix = new Date().toISOString().split('T')[0];
+      const closedSample = recentLogs.find(l =>
+        typeof l.date === 'string' &&
+        l.date.startsWith(todayIsoPrefix) &&
+        (l.isClosedDay || (typeof l.correctiveAction === 'string' && l.correctiveAction.startsWith('ENCERRADO')))
+      );
+
+      if (closedSample && newEqType !== 'fritadeira') {
+        const msg = closedSample.correctiveAction || 'ENCERRADO (Encerramento Semanal)';
+        await Promise.all([
+          addDoc(collection(db, 'temperature_logs'), {
+            companyId,
+            equipment: trimmedName,
+            equipmentId: docRef.id,
+            temperature: 0,
+            isClosedDay: true,
+            correctiveAction: msg,
+            date: `${todayIsoPrefix}T10:00:00.000Z`,
+            staffId: '',
+            staffName: closedSample.staffName,
+            status: 'ok'
+          }),
+          addDoc(collection(db, 'temperature_logs'), {
+            companyId,
+            equipment: trimmedName,
+            equipmentId: docRef.id,
+            temperature: 0,
+            isClosedDay: true,
+            correctiveAction: msg,
+            date: `${todayIsoPrefix}T20:00:00.000Z`,
+            staffId: '',
+            staffName: closedSample.staffName,
+            status: 'ok'
+          })
+        ]);
+        await fetchTodayStatus();
+      }
     } catch (err) { setEqError('Erro ao adicionar o equipamento.'); } finally { setIsManagingEq(false); }
   };
 

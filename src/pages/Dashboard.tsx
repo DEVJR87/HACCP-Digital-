@@ -371,6 +371,21 @@ export default function Dashboard() {
       const temps = equipments.filter(e => e.type !== 'fritadeira');
       const fryers = equipments.filter(e => e.type === 'fritadeira');
 
+      const areasSnap = await getDocs(query(collection(db, 'cleaning_areas'), where('companyId', '==', companyId)));
+      const defaultAreasList = [
+        { name: 'Cozinha', tasks: ['Pavimentos (Diário)', 'Mesas de Trabalho (Diário)'] },
+        { name: 'Sala de Refeições', tasks: ['Pavimentos'] },
+        { name: 'WC Homens', tasks: ['Reposição de Papel/Sabonete', 'Higienização de Sanitários e Pisos'] },
+        { name: 'WC Senhoras', tasks: ['Reposição de Papel/Sabonete', 'Higienização de Sanitários e Pisos'] }
+      ];
+      const allCleaningAreas = areasSnap.empty
+        ? defaultAreasList
+        : areasSnap.docs.map(d => {
+            const data = d.data() as any;
+            const rawTasks = Array.isArray(data.tasks) && data.tasks.length > 0 ? data.tasks : ['Higienização Geral (Diário)'];
+            return { name: data.name, tasks: rawTasks.slice(0, 2) };
+          });
+
       const suppliersData = {
         "Coelho Dias": [{ name: "Batata pre frita congelada", type: "frozen" }, { name: "Pataniscas", type: "frozen" }, { name: "Red fish", type: "frozen" }],
         "Recheio": [{ name: "Salsicha fresca", type: "chilled" }, { name: "Picanha", type: "chilled" }, { name: "Batata doce congelada", type: "frozen" }]
@@ -429,16 +444,13 @@ export default function Dashboard() {
            }
         }
 
-        const areasServico = [{ name: 'Cozinha', tasks: ['Pavimentos (Diário)', 'Mesas de Trabalho (Diário)'] }, { name: 'Sala de Refeições', tasks: ['Pavimentos'] }];
+        const areasServico = allCleaningAreas.filter(a => !a.name.trim().toUpperCase().startsWith('WC'));
         areasServico.forEach(area => {
            const timeClean = getRandomTime(dateStr, 20, 22);
            promises.push(addDoc(collection(db, 'cleaning_logs'), { companyId, date: timeClean, area: area.name, tasks: area.tasks, staffId: staffEvening.id, staffName: staffEvening.name }));
         });
 
-        const areasWC = [
-           { name: 'WC Homens', tasks: ['Reposição de Papel/Sabonete', 'Higienização de Sanitários e Pisos'] },
-           { name: 'WC Senhoras', tasks: ['Reposição de Papel/Sabonete', 'Higienização de Sanitários e Pisos'] }
-        ];
+        const areasWC = allCleaningAreas.filter(a => a.name.trim().toUpperCase().startsWith('WC'));
         areasWC.forEach(area => {
            const timeCleanTarde = getRandomTime(dateStr, 15, 16);
            promises.push(addDoc(collection(db, 'cleaning_logs'), { companyId, date: timeCleanTarde, area: area.name, tasks: area.tasks, staffId: staffMorning.id, staffName: staffMorning.name }));
@@ -494,23 +506,84 @@ export default function Dashboard() {
 
     setIsClosingDay(true);
     try {
-      const promises = [];
+      const promises: Promise<any>[] = [];
       const eqSnap = await getDocs(query(collection(db, 'equipments'), where('companyId', '==', companyId)));
       const eqs = eqSnap.docs.map(d => ({ id: d.id, ...d.data() as any }));
       const temps = eqs.filter(e => e.type !== 'fritadeira');
+      const fryers = eqs.filter(e => e.type === 'fritadeira');
+
+      // Buscar áreas de limpeza dinâmicas da empresa (ex: Armazém, Esplanada, etc.)
+      const areasSnap = await getDocs(query(collection(db, 'cleaning_areas'), where('companyId', '==', companyId)));
+      const defaultAreas = ['WC Homens', 'WC Senhoras', 'Cozinha', 'Sala de Refeições'];
+      const areas = areasSnap.empty
+        ? defaultAreas
+        : Array.from(new Set(areasSnap.docs.map(d => (d.data() as any).name).filter(Boolean)));
       
+      const dayStartIso = `${closedDate}T00:00:00.000Z`;
       const dateMorning = `${closedDate}T10:00:00.000Z`;
       const dateEvening = `${closedDate}T20:00:00.000Z`;
       const msg = `ENCERRADO (${closedReason})`;
 
+      // Verificar registos já existentes nesse dia para evitar duplicados e preencher apenas o que falta
+      const [existTempSnap, existCleanSnap, existOilSnap] = await Promise.all([
+        getDocs(query(collection(db, 'temperature_logs'), where('companyId', '==', companyId), where('date', '>=', dayStartIso))),
+        getDocs(query(collection(db, 'cleaning_logs'), where('companyId', '==', companyId), where('date', '>=', dayStartIso))),
+        getDocs(query(collection(db, 'oil_logs'), where('companyId', '==', companyId), where('date', '>=', dayStartIso)))
+      ]);
+
+      const dayTempDocs = existTempSnap.docs
+        .map(d => ({ id: d.id, ...(d.data() as any) }))
+        .filter(d => typeof d.date === 'string' && d.date.startsWith(closedDate));
+
+      const dayCleanDocs = existCleanSnap.docs
+        .map(d => ({ id: d.id, ...(d.data() as any) }))
+        .filter(d => typeof d.date === 'string' && d.date.startsWith(closedDate));
+
+      const dayOilDocs = existOilSnap.docs
+        .map(d => ({ id: d.id, ...(d.data() as any) }))
+        .filter(d => typeof d.date === 'string' && d.date.startsWith(closedDate));
+
+      // 1. Temperaturas (Arcas / Frigoríficos / Estufas)
       temps.forEach(eq => {
-        promises.push(addDoc(collection(db, 'temperature_logs'), { companyId, equipment: eq.name, equipmentId: eq.id, temperature: 0, isClosedDay: true, correctiveAction: msg, date: dateMorning, staffId: staff.id, staffName: staff.name, status: 'ok' }));
-        promises.push(addDoc(collection(db, 'temperature_logs'), { companyId, equipment: eq.name, equipmentId: eq.id, temperature: 0, isClosedDay: true, correctiveAction: msg, date: dateEvening, staffId: staff.id, staffName: staff.name, status: 'ok' }));
+        const eqMorningLogs = dayTempDocs.filter(l => (l.equipmentId === eq.id || l.equipment === eq.name) && new Date(l.date).getHours() < 15);
+        const eqEveningLogs = dayTempDocs.filter(l => (l.equipmentId === eq.id || l.equipment === eq.name) && new Date(l.date).getHours() >= 15);
+
+        if (eqMorningLogs.length === 0) {
+          promises.push(addDoc(collection(db, 'temperature_logs'), { companyId, equipment: eq.name, equipmentId: eq.id, temperature: 0, isClosedDay: true, correctiveAction: msg, date: dateMorning, staffId: staff.id, staffName: staff.name, status: 'ok' }));
+        } else if (eqMorningLogs.length > 1) {
+          // Limpar duplicados de ENCERRADO se existirem
+          const closedDups = eqMorningLogs.filter(l => l.isClosedDay || (typeof l.correctiveAction === 'string' && l.correctiveAction.startsWith('ENCERRADO')));
+          closedDups.slice(1).forEach(dup => promises.push(deleteDoc(doc(db, 'temperature_logs', dup.id))));
+        }
+
+        if (eqEveningLogs.length === 0) {
+          promises.push(addDoc(collection(db, 'temperature_logs'), { companyId, equipment: eq.name, equipmentId: eq.id, temperature: 0, isClosedDay: true, correctiveAction: msg, date: dateEvening, staffId: staff.id, staffName: staff.name, status: 'ok' }));
+        } else if (eqEveningLogs.length > 1) {
+          const closedDups = eqEveningLogs.filter(l => l.isClosedDay || (typeof l.correctiveAction === 'string' && l.correctiveAction.startsWith('ENCERRADO')));
+          closedDups.slice(1).forEach(dup => promises.push(deleteDoc(doc(db, 'temperature_logs', dup.id))));
+        }
       });
 
-      const areas = ['WC Homens', 'WC Senhoras', 'Cozinha', 'Sala de Refeições'];
+      // 2. Limpezas (Todas as áreas da empresa, incluindo novas áreas como Armazém)
       areas.forEach(area => {
-        promises.push(addDoc(collection(db, 'cleaning_logs'), { companyId, date: dateEvening, area: area, tasks: [msg], staffId: staff.id, staffName: staff.name }));
+        const areaLogs = dayCleanDocs.filter(l => l.area === area);
+        if (areaLogs.length === 0) {
+          promises.push(addDoc(collection(db, 'cleaning_logs'), { companyId, date: dateEvening, area: area, tasks: [msg], isClosedDay: true, staffId: staff.id, staffName: staff.name }));
+        } else if (areaLogs.length > 1) {
+          const closedDups = areaLogs.filter(l => l.isClosedDay || (Array.isArray(l.tasks) && l.tasks.some((t: string) => t.startsWith('ENCERRADO'))));
+          closedDups.slice(1).forEach(dup => promises.push(deleteDoc(doc(db, 'cleaning_logs', dup.id))));
+        }
+      });
+
+      // 3. Fritadeiras / Óleos (Todas as fritadeiras da empresa)
+      fryers.forEach(fry => {
+        const fryLogs = dayOilDocs.filter(l => l.equipmentId === fry.id || l.equipment === fry.name);
+        if (fryLogs.length === 0) {
+          promises.push(addDoc(collection(db, 'oil_logs'), { companyId, equipment: fry.name, equipmentId: fry.id, evaluation: 'Encerrado', polarCompounds: null, action: msg, isClosedDay: true, date: dateEvening, staffId: staff.id, staffName: staff.name, status: 'ok' }));
+        } else if (fryLogs.length > 1) {
+          const closedDups = fryLogs.filter(l => l.isClosedDay || l.evaluation === 'Encerrado' || (typeof l.action === 'string' && l.action.startsWith('ENCERRADO')));
+          closedDups.slice(1).forEach(dup => promises.push(deleteDoc(doc(db, 'oil_logs', dup.id))));
+        }
       });
 
       await Promise.all(promises);
